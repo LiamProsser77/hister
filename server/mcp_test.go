@@ -1118,19 +1118,16 @@ func TestMCPHistoryMarksSourceFieldsUntrusted(t *testing.T) {
 }
 
 func TestMCPToolDescriptionsWarnAboutUntrustedContent(t *testing.T) {
-	var tools []map[string]any
+	var tools []*mcp.Tool
 	for _, tool := range mcpToolList(false) {
-		tools = append(tools, tool.def)
-	}
-	for _, tool := range tools {
-		name, _ := tool["name"].(string)
-		schema, ok := tool["outputSchema"].(map[string]any)
+		schema, ok := tool.tool.OutputSchema.(map[string]any)
 		if !ok {
-			t.Fatalf("tool %q has no output schema", name)
+			t.Fatalf("tool %q has no output schema", tool.tool.Name)
 		}
 		if schema["type"] != "object" {
-			t.Fatalf("tool %q output schema type = %#v", name, schema["type"])
+			t.Fatalf("tool %q output schema type = %#v", tool.tool.Name, schema["type"])
 		}
+		tools = append(tools, tool.tool)
 	}
 	encoded, err := json.Marshal(tools)
 	if err != nil {
