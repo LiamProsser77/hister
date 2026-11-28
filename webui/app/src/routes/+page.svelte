@@ -19,7 +19,7 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
-  import { preferenceFields } from '#lib/preferences.js';
+  import PreferenceCheckbox from '#lib/components/PreferenceCheckbox.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
   import { ResultState } from '#lib/result-state.svelte.js';
@@ -210,7 +210,9 @@
   let expandSnippets = $state(localStorage.getItem('hister-expanded-snippets') === 'true');
   const preferences = getPreferences();
   const suggestionsPreference = $derived(preferences.read('showSuggestions'));
-  const showSuggestions = $derived(suggestionsPreference.value);
+  const showSuggestions = $derived(
+    suggestionsPreference.status !== 'loading' && suggestionsPreference.value,
+  );
 
   const previewState = new PreviewState({
     storageKey: 'hister-panel-open',
@@ -2234,36 +2236,7 @@
                     class="border-brutal-border bg-card-surface w-80 max-w-[calc(100vw-1rem)] rounded-none border-[3px] p-3 shadow-[4px_4px_0_var(--brutal-shadow)]"
                   >
                     <div class="space-y-3">
-                      <label
-                        class="font-inter text-text-brand-secondary flex min-h-8 cursor-pointer items-center gap-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={showSuggestions}
-                          onchange={(event) =>
-                            preferences.set('showSuggestions', event.currentTarget.checked)}
-                          onkeydown={(event) => {
-                            if (event.key !== 'Escape') event.stopPropagation();
-                          }}
-                          class="accent-nogon-indigo size-4 cursor-pointer"
-                        />
-                        {preferenceFields.showSuggestions.label}
-                      </label>
-                      {#if suggestionsPreference.overridden}
-                        <Button
-                          variant="link"
-                          size="sm"
-                          aria-label={`Use default for ${preferenceFields.showSuggestions.label}`}
-                          onclick={() => preferences.reset('showSuggestions')}
-                        >
-                          Use default
-                        </Button>
-                      {/if}
-                      {#if suggestionsPreference.temporary}
-                        <p role="status" class="text-text-brand-muted text-xs">
-                          Browser storage is unavailable. Changes apply to this tab.
-                        </p>
-                      {/if}
+                      <PreferenceCheckbox preferenceKey="showSuggestions" />
                       <Separator class="bg-border-brand-muted" />
                       {#if hasResults && previewState.isDesktop && !previewState.panelOpen && !disablePreviews}
                         <Button

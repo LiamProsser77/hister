@@ -27,52 +27,19 @@ export const preferenceFields = {
 } as const satisfies Record<string, BooleanPreferenceField>;
 
 export type PreferenceKey = keyof typeof preferenceFields;
+type ValueByKind = { boolean: boolean };
+export type PreferenceValue<K extends PreferenceKey = PreferenceKey> =
+  ValueByKind[(typeof preferenceFields)[K]['kind']];
 
 /** A patch may reset any known preference to its inherited value with null. */
-export function isPreferenceChange(key: string, value: unknown): boolean {
+export function isPreferenceChange(key: string, value: unknown): value is PreferenceValue | null {
   if (!Object.hasOwn(preferenceFields, key)) return false;
   return value === null || typeof value === preferenceFields[key as PreferenceKey].kind;
 }
 
-const keys = Object.keys(preferenceFields) as PreferenceKey[];
+export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];
 
-export interface BrowserPreference {
-  value?: boolean;
+export interface PreferenceChoice {
+  value?: PreferenceValue;
   temporary: boolean;
 }
-
-export const browserPreferences = {
-  read(key: PreferenceKey): BrowserPreference {
-    try {
-      const raw = localStorage.getItem(preferenceFields[key].browserKey);
-      const value = raw === 'true' || raw === 'false' ? raw === 'true' : undefined;
-      return { value, temporary: !(localStorage instanceof Storage) };
-    } catch {
-      return { temporary: true };
-    }
-  },
-
-  write(key: PreferenceKey, value: boolean | undefined): BrowserPreference {
-    const { browserKey } = preferenceFields[key];
-    try {
-      if (value === undefined) localStorage.removeItem(browserKey);
-      else localStorage.setItem(browserKey, String(value));
-      return { value, temporary: !(localStorage instanceof Storage) };
-    } catch {
-      return { value, temporary: true };
-    }
-  },
-
-  subscribe(refresh: (key: PreferenceKey) => void) {
-    function onStorage(event: StorageEvent) {
-      if (event.storageArea !== localStorage) return;
-      for (const key of keys) {
-        if (event.key === null || event.key === preferenceFields[key].browserKey) refresh(key);
-      }
-    }
-
-    window.addEventListener('storage', onStorage);
-    for (const key of keys) refresh(key);
-    return () => window.removeEventListener('storage', onStorage);
-  },
-};
