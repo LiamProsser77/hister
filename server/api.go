@@ -1212,6 +1212,27 @@ func init() {
 			Description:  "Destroy the current session",
 		},
 		{
+			Name:        "Personal preferences",
+			Path:        "/api/preferences",
+			Method:      GET,
+			NoStore:     true,
+			Handler:     servePreferences,
+			Description: "Return the current account's user_id, opaque revision and explicit preference overrides. An omitted preference inherits its default.",
+		},
+		{
+			Name:         "Update personal preferences",
+			Path:         "/api/preferences",
+			Method:       PATCH,
+			NoStore:      true,
+			CSRFRequired: true,
+			Handler:      servePreferences,
+			Description:  "Apply changes to the current account and return the saved snapshot. A stale revision or account change returns 409.",
+			JSONSchema: []*JSONSchemaField{
+				{Name: "revision", Type: "string", Required: true, Description: "Opaque revision from a current preferences snapshot."},
+				{Name: "changes", Type: "object", Required: true, Fields: preferenceFields, Description: "Explicit values to save. Use null to restore a default and omit a field to keep its current value."},
+			},
+		},
+		{
 			Name:         "Profile",
 			Path:         "/api/profile",
 			Method:       GET,

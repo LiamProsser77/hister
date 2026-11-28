@@ -426,6 +426,10 @@ func TestOAuthPKCEFlow(t *testing.T) {
 				if got := profile(); got != http.StatusOK {
 					t.Fatalf("fresh OAuth session profile status = %d, want 200", got)
 				}
+				prefs := testutil.ServeHTTP(t, handler, http.MethodGet, "/nogon/api/preferences", nil, map[string]string{"Cookie": cookie.Name + "=" + cookie.Value})
+				if readPreferenceResponse(t, prefs).UserID != user.ID {
+					t.Fatal("fresh OAuth session loaded preferences for the wrong account")
+				}
 				if attempt == 0 {
 					if err := model.UpdatePassword(user.Username, "resetpassword123"); err != nil {
 						t.Fatal(err)

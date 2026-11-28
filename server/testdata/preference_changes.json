@@ -1,0 +1,15 @@
+{
+  "keys": ["showSuggestions"],
+  "examples": [
+    { "key": "showSuggestions", "value": false, "valid": true },
+    { "key": "showSuggestions", "value": true, "valid": true },
+    { "key": "showSuggestions", "value": null, "valid": true },
+    { "key": "showSuggestions", "value": "false", "valid": false },
+    { "key": "showSuggestions", "value": 0, "valid": false },
+    { "key": "showSuggestions", "value": [], "valid": false },
+    { "key": "showSuggestions", "value": {}, "valid": false },
+    { "key": "ShowSuggestions", "value": true, "valid": false },
+    { "key": "unknown", "value": null, "valid": false },
+    { "key": "constructor", "value": null, "valid": false }
+  ]
+}

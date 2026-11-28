@@ -28,6 +28,12 @@ export const preferenceFields = {
 
 export type PreferenceKey = keyof typeof preferenceFields;
 
+/** A patch may reset any known preference to its inherited value with null. */
+export function isPreferenceChange(key: string, value: unknown): boolean {
+  if (!Object.hasOwn(preferenceFields, key)) return false;
+  return value === null || typeof value === preferenceFields[key as PreferenceKey].kind;
+}
+
 const keys = Object.keys(preferenceFields) as PreferenceKey[];
 
 export interface BrowserPreference {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/asciimoo/nogon/config"
@@ -62,6 +63,43 @@ func requestBodyTooLarge(c *webContext, err error) bool {
 		"error": message, "code": "request_too_large", "limit_bytes": limit,
 	})
 	return true
+}
+
+// Decode exact object keys once each. encoding/json's struct decoder accepts
+// duplicate keys and case aliases, which are ambiguous for edit operations.
+func decodeJSONObject(reader io.Reader, fields map[string]any) error {
+	decoder := json.NewDecoder(reader)
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	if token != json.Delim('{') {
+		return errors.New("expected an object")
+	}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := token.(string)
+		if !ok || fields[key] == nil {
+			return config.FieldError{Path: key, Code: "invalid_field", Message: "Unknown or duplicate field."}
+		}
+		if err := decoder.Decode(fields[key]); err != nil {
+			return err
+		}
+		delete(fields, key)
+	}
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return errors.New("expected one object")
+	}
+	return nil
 }
 
 func decodeRequestJSON(c *webContext, target any) bool {

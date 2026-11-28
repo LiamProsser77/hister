@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/server/model"
+
+	"github.com/rs/zerolog/log"
+)
+
+// These definitions supply both the PATCH schema and its allowlist.
+var preferenceFields = []*JSONSchemaField{
+	{Name: "showSuggestions", Type: "boolean", Description: "Show suggestions while typing a search."},
+}
+
+type preferenceChanges map[string]json.RawMessage
+
+func (changes *preferenceChanges) UnmarshalJSON(data []byte) error {
+	values := make([]json.RawMessage, len(preferenceFields))
+	fields := make(map[string]any, len(preferenceFields))
+	for i, field := range preferenceFields {
+		fields[field.Name] = &values[i]
+	}
+	if err := decodeJSONObject(bytes.NewReader(data), fields); err != nil {
+		return err
+	}
+	result := make(preferenceChanges)
+	for i, field := range preferenceFields {
+		raw := values[i]
+		if raw == nil {
+			continue
+		}
+		valid := string(raw) == "null" || (field.Type == "boolean" && (string(raw) == "true" || string(raw) == "false"))
+		if !valid {
+			return config.FieldError{Path: field.Name, Code: "invalid_value", Message: "Expected " + field.Type + " or null."}
+		}
+		result[field.Name] = raw
+	}
+	*changes = result
+	return nil
+}
+
+func readPreferencePatch(c *webContext) (string, preferenceChanges, bool) {
+	var revision string
+	var changes preferenceChanges
+	err := decodeJSONObject(c.Request.Body, map[string]any{"revision": &revision, "changes": &changes})
+	if err == nil && revision != "" && changes != nil {
+		return revision, changes, true
+	}
+	if field, ok := errors.AsType[config.FieldError](err); ok {
+		c.JSONStatus(http.StatusBadRequest, map[string]string{"field": field.Path, "code": field.Code, "error": field.Message})
+	} else if !requestBodyTooLarge(c, err) {
+		userAPIError(c, http.StatusBadRequest, "invalid_request", "Supply a preference revision and a changes object.")
+	}
+	return "", nil, false
+}
+
+func servePreferences(c *webContext) {
+	if !c.Config.App.UserHandling || !c.Authenticated || c.UserID == 0 {
+		serve403(c)
+		return
+	}
+	if c.Request.URL.RawQuery != "" {
+		userAPIError(c, http.StatusBadRequest, "invalid_request", "Personal preferences take no query parameters.")
+		return
+	}
+	var prefs *model.UserPreferences
+	var err error
+	if c.Request.Method == http.MethodPatch {
+		revision, changes, ok := readPreferencePatch(c)
+		if !ok {
+			return
+		}
+		_, value, _ := strings.Cut(revision, ".")
+		version, parseErr := strconv.ParseUint(value, 10, 63)
+		if parseErr != nil || revision != preferenceRevision(c.UserID, version) {
+			err = model.ErrStalePreferenceRevision
+		} else {
+			prefs, err = model.PatchUserPreferences(c.UserID, version, changes)
+		}
+	} else {
+		prefs, err = model.GetUserPreferences(c.UserID)
+	}
+	switch {
+	case errors.Is(err, model.ErrStalePreferenceRevision):
+		userAPIError(c, http.StatusConflict, "stale_revision", "Read the current account preferences before saving changes.")
+		return
+	case errors.Is(err, model.ErrUserNotFound):
+		serve403(c)
+		return
+	case err != nil:
+		log.Error().Err(err).Msg("failed to access personal preferences")
+		serve500(c)
+		return
+	}
+	c.JSON(map[string]any{
+		"user_id":   c.UserID,
+		"revision":  preferenceRevision(c.UserID, prefs.Revision),
+		"overrides": prefs.Overrides,
+	})
+}
+
+func preferenceRevision(userID uint, version uint64) string {
+	return fmt.Sprintf("%d.%d", userID, version)
+}

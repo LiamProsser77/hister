@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -363,7 +362,7 @@ func readSettingsDraft(c *webContext, acknowledgment *string) ([]config.SettingE
 	if acknowledgment != nil {
 		fields["acknowledgment"] = &rawAcknowledgment
 	}
-	if err := decodeSettingsObject(c.Request.Body, fields); err != nil {
+	if err := decodeJSONObject(c.Request.Body, fields); err != nil {
 		if !requestBodyTooLarge(c, err) {
 			c.JSONStatus(http.StatusBadRequest, map[string]string{"code": "invalid_request", "error": "Supply a settings revision and edits array."})
 		}
@@ -380,7 +379,7 @@ func readSettingsDraft(c *webContext, acknowledgment *string) ([]config.SettingE
 	edits := make([]config.SettingEdit, 0, len(rawEdits))
 	for _, raw := range rawEdits {
 		var edit config.SettingEdit
-		if err := decodeSettingsObject(bytes.NewReader(raw), map[string]any{"path": &edit.Path, "action": &edit.Action, "value": &edit.Value}); err != nil || edit.Path == "" || edit.Action == "" {
+		if err := decodeJSONObject(bytes.NewReader(raw), map[string]any{"path": &edit.Path, "action": &edit.Action, "value": &edit.Value}); err != nil || edit.Path == "" || edit.Action == "" {
 			c.JSONStatus(http.StatusBadRequest, map[string]string{"code": "invalid_request", "error": "Each edit requires a path, an action, and an optional value."})
 			return nil, false
 		}
@@ -404,7 +403,7 @@ func serveCancelSettings(c *webContext) { completePendingSettings(c, true) }
 func completePendingSettings(c *webContext, cancel bool) {
 	var revision, confirmationToken string
 	var rawToken json.RawMessage
-	if err := decodeSettingsObject(c.Request.Body, map[string]any{"revision": &revision, "confirmation_token": &rawToken}); err != nil || revision == "" || len(revision) > 128 {
+	if err := decodeJSONObject(c.Request.Body, map[string]any{"revision": &revision, "confirmation_token": &rawToken}); err != nil || revision == "" || len(revision) > 128 {
 		if !requestBodyTooLarge(c, err) {
 			c.JSONStatus(http.StatusBadRequest, map[string]string{"code": "invalid_request", "error": "Supply the pending configuration revision."})
 		}
@@ -441,43 +440,6 @@ func completePendingSettings(c *webContext, cancel bool) {
 		return
 	}
 	c.JSON(map[string]bool{"confirmed": !cancel, "cancelled": cancel})
-}
-
-// Decode exact object keys once each. encoding/json's struct decoder accepts
-// duplicate keys and case aliases, which are ambiguous for edit operations.
-func decodeSettingsObject(reader io.Reader, fields map[string]any) error {
-	decoder := json.NewDecoder(reader)
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if token != json.Delim('{') {
-		return errors.New("expected an object")
-	}
-	for decoder.More() {
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		key, ok := token.(string)
-		if !ok || fields[key] == nil {
-			return errors.New("unknown or duplicate field")
-		}
-		if err := decoder.Decode(fields[key]); err != nil {
-			return err
-		}
-		delete(fields, key)
-	}
-	if _, err := decoder.Token(); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		if err != nil {
-			return err
-		}
-		return errors.New("expected one object")
-	}
-	return nil
 }
 
 // beginRequest takes a snapshot for readers and serializes reloads with rule

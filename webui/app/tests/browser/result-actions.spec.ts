@@ -3,6 +3,15 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { mockAPI, original, preview, previewPath } from './fixtures';
 import { emptySearchCapabilities } from '../../src/lib/search-schema';
+import { isPreferenceChange, preferenceFields } from '../../src/lib/preferences';
+import preferenceContract from '../../../../server/testdata/preference_changes.json' with { type: 'json' };
+
+test('the personal preference catalog accepts the shared patch examples', () => {
+  expect(Object.keys(preferenceFields).sort()).toEqual(preferenceContract.keys);
+  for (const { key, value, valid } of preferenceContract.examples) {
+    expect(isPreferenceChange(key, value), JSON.stringify({ key, value })).toBe(valid);
+  }
+});
 
 for (const configured of [undefined, true, false]) {
   test(`suggestions follow the ${configured ?? 'omitted'} default and remember a browser override`, async ({
