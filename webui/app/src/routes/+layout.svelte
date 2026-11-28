@@ -5,6 +5,7 @@
   import { Toaster, toast } from '@nogon/components/ui/sonner';
   import { fetchConfig, logout, resetConfig } from '#lib/api.js';
   import { publicConfig } from '#lib/stores.js';
+  import { providePreferences } from '#lib/preferences.svelte.js';
   import { setFlashMessage, showFlashMessage } from '#lib/flash.js';
   import { getStoredThemePreference } from '#lib/theme.js';
   import { resolve } from '$app/paths';
@@ -13,6 +14,7 @@
   let { children } = $props();
 
   const config = $derived($publicConfig);
+  providePreferences(() => config);
   const storedThemePreference = getStoredThemePreference();
 
   onMount(() => {

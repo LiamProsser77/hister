@@ -19,6 +19,8 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
+  import { preferenceFields } from '#lib/preferences.js';
+  import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
   import { ResultState } from '#lib/result-state.svelte.js';
   import { mergeSearchResults, removeSearchResults } from '#lib/search-results.js';
@@ -107,7 +109,6 @@
     subtitle: string;
     searchUrl: string;
     openResultsOnNewTab: boolean;
-    showSuggestions: boolean;
     hotkeys: Record<string, string>;
     semanticEnabled: boolean;
     similarityThreshold: number;
@@ -145,7 +146,6 @@
     subtitle: 'Your own search engine',
     searchUrl: '',
     openResultsOnNewTab: false,
-    showSuggestions: false,
     hotkeys: {},
     semanticEnabled: false,
     similarityThreshold: 0.5,
@@ -208,11 +208,9 @@
   let popupHintTitle = $state('');
   let disablePreviews = $state(false);
   let expandSnippets = $state(localStorage.getItem('hister-expanded-snippets') === 'true');
-  const savedShowSuggestions = localStorage.getItem('hister-show-suggestions');
-  let showSuggestionsOverride = $state<boolean | undefined>(
-    savedShowSuggestions === 'true' ? true : savedShowSuggestions === 'false' ? false : undefined,
-  );
-  const showSuggestions = $derived(showSuggestionsOverride ?? config.showSuggestions);
+  const preferences = getPreferences();
+  const suggestionsPreference = $derived(preferences.read('showSuggestions'));
+  const showSuggestions = $derived(suggestionsPreference.value);
 
   const previewState = new PreviewState({
     storageKey: 'hister-panel-open',
@@ -986,13 +984,11 @@
     localStorage.setItem('hister-expanded-snippets', String(expanded));
   }
 
-  function setShowSuggestions(enabled: boolean) {
-    showSuggestionsOverride = enabled;
-    querySuggestionOpen = enabled;
+  $effect(() => {
+    querySuggestionOpen = showSuggestions;
     querySuggestionIndex = 0;
     querySuggestionKeyboardActive = false;
-    localStorage.setItem('hister-show-suggestions', String(enabled));
-  }
+  });
 
   function measureSnippet(node: HTMLElement, result: { state: ResultState; text: string }) {
     let active = true;
@@ -1569,7 +1565,6 @@
         subtitle: appConfig.subtitle ?? 'Your own search engine',
         searchUrl: appConfig.searchUrl,
         openResultsOnNewTab: appConfig.openResultsOnNewTab,
-        showSuggestions: appConfig.showSuggestions ?? false,
         hotkeys: appConfig.hotkeys,
         semanticEnabled: appConfig.semanticEnabled ?? false,
         similarityThreshold: appConfig.similarityThreshold ?? 0.1,
@@ -2245,14 +2240,30 @@
                         <input
                           type="checkbox"
                           checked={showSuggestions}
-                          onchange={(event) => setShowSuggestions(event.currentTarget.checked)}
+                          onchange={(event) =>
+                            preferences.set('showSuggestions', event.currentTarget.checked)}
                           onkeydown={(event) => {
                             if (event.key !== 'Escape') event.stopPropagation();
                           }}
                           class="accent-nogon-indigo size-4 cursor-pointer"
                         />
-                        Show suggestions
+                        {preferenceFields.showSuggestions.label}
                       </label>
+                      {#if suggestionsPreference.overridden}
+                        <Button
+                          variant="link"
+                          size="sm"
+                          aria-label={`Use default for ${preferenceFields.showSuggestions.label}`}
+                          onclick={() => preferences.reset('showSuggestions')}
+                        >
+                          Use default
+                        </Button>
+                      {/if}
+                      {#if suggestionsPreference.temporary}
+                        <p role="status" class="text-text-brand-muted text-xs">
+                          Browser storage is unavailable. Changes apply to this tab.
+                        </p>
+                      {/if}
                       <Separator class="bg-border-brand-muted" />
                       {#if hasResults && previewState.isDesktop && !previewState.panelOpen && !disablePreviews}
                         <Button

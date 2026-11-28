@@ -112,7 +112,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'bool',
       defaultValue: 'false',
       scopes: ['server'],
-      description: 'Shows the suggestion area in the results view by default. Change Show suggestions in the results page Actions menu to override this setting. Your choice is saved in the current browser.',
+      description: 'Shows the suggestion area in the results view by default. Change Show suggestions in the results page Actions menu to override this setting across browser tabs. Choose Use default to follow the instance setting again. If browser storage is unavailable, your choice lasts until you reload the page.',
     },
     {
       name: 'redirect_on_no_results',

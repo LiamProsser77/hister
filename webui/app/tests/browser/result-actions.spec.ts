@@ -24,6 +24,9 @@ for (const configured of [undefined, true, false]) {
     await actions.click();
     await expect(preference).toBeChecked({ checked: defaultEnabled });
     await preference.setChecked(!defaultEnabled);
+    expect(await page.evaluate(() => localStorage.getItem('hister-show-suggestions'))).toBe(
+      String(!defaultEnabled),
+    );
     await page.keyboard.press('Escape');
     await search.focus();
     await expect(suggestions).toBeVisible({ visible: !defaultEnabled });
@@ -52,6 +55,29 @@ for (const configured of [undefined, true, false]) {
   });
 }
 
+test('changing or resetting suggestions updates other open search tabs', async ({
+  page,
+  context,
+}) => {
+  const otherTab = await context.newPage();
+  for (const tab of [page, otherTab]) {
+    await mockAPI(tab, { config: { showSuggestions: true } });
+    await tab.goto('/?q=sve');
+    await expect(tab.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'list');
+  }
+
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Show suggestions' }).uncheck();
+  await expect(otherTab.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
+
+  await otherTab.getByRole('button', { name: 'Actions', exact: true }).click();
+  const reset = otherTab.getByRole('button', { name: 'Use default for Show suggestions' });
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions' })).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem('hister-show-suggestions'))).toBeNull();
+});
+
 test('suggestions can be enabled from Actions when a search has no results', async ({ page }) => {
   await mockAPI(page, { canWrite: false, config: { showSuggestions: false } });
   await page.routeWebSocket('**/search', (socket) => {
@@ -64,6 +90,50 @@ test('suggestions can be enabled from Actions when a search has no results', asy
   await page.keyboard.press('Escape');
   await page.getByRole('searchbox').focus();
   await expect(page.getByRole('listbox', { name: 'Search suggestions' })).toBeVisible();
+});
+
+test('suggestions work for the current tab when browser storage is blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const name of ['localStorage', 'sessionStorage']) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+          throw new DOMException('Storage is blocked', 'SecurityError');
+        },
+      });
+    }
+  });
+  await mockAPI(page, { config: { showSuggestions: true } });
+  await page.goto('/?q=sve');
+  const actions = page.getByRole('button', { name: 'Actions', exact: true });
+  await expect(actions).toBeVisible();
+  await actions.click();
+  const preference = page.getByRole('checkbox', { name: 'Show suggestions' });
+  await expect(preference).toBeChecked();
+  await preference.uncheck();
+  await expect(
+    page.getByText('Browser storage is unavailable. Changes apply to this tab.'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
+  await page.reload();
+  await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'list');
+});
+
+test('suggestions still change when the browser rejects a storage write', async ({ page }) => {
+  await mockAPI(page, { config: { showSuggestions: true } });
+  await page.goto('/?q=sve');
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Storage is full', 'QuotaExceededError');
+    };
+  });
+  await page.getByRole('checkbox', { name: 'Show suggestions' }).uncheck();
+  await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
+  await expect(
+    page.getByText('Browser storage is unavailable. Changes apply to this tab.'),
+  ).toBeVisible();
 });
 
 test('hidden suggestions skip facet lookups and preserve Tab result navigation', async ({
