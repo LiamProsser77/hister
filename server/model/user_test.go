@@ -3,13 +3,155 @@
 package model_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/server/model"
 	"github.com/asciimoo/nogon/server/testutil"
 )
+
+func TestUserPreferenceOverrides(t *testing.T) {
+	testutil.InitModel(t)
+	user := testutil.CreateUser(t, "alice")
+	if err := model.UpdatePassword(user.Username, "updated-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.SaveUserRules(user.ID, &config.Rules{Skip: &config.Rule{ReStrs: []string{"private"}}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := model.GetUserByID(user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := model.GetUserPreferences(user.ID)
+	if err != nil || initial.Revision != 0 || initial.Overrides == nil || len(initial.Overrides) != 0 {
+		t.Fatalf("new preferences = %+v, %v; want an empty object at revision zero", initial, err)
+	}
+	saved, err := model.PatchUserPreferences(user.ID, initial.Revision, map[string]json.RawMessage{
+		"showSuggestions": json.RawMessage("false"),
+		"theme":           json.RawMessage(`"dark"`),
+	})
+	if err != nil || saved.Revision != 1 {
+		t.Fatalf("first save = %+v, %v; want revision one", saved, err)
+	}
+	stored, err := model.GetUserPreferences(user.ID)
+	if err != nil || stored.Revision != saved.Revision || string(stored.Overrides["showSuggestions"]) != "false" {
+		t.Fatalf("explicit false did not persist: %+v, %v", stored, err)
+	}
+	reset, err := model.PatchUserPreferences(user.ID, stored.Revision, map[string]json.RawMessage{"showSuggestions": json.RawMessage("null")})
+	if err != nil || reset.Revision != 2 {
+		t.Fatalf("reset = %+v, %v; want revision two", reset, err)
+	}
+	stored, err = model.GetUserPreferences(user.ID)
+	if err != nil || stored.Revision != reset.Revision || len(stored.Overrides) != 1 || string(stored.Overrides["theme"]) != `"dark"` {
+		t.Fatalf("reset did not preserve the other override: %+v, %v", stored, err)
+	}
+	after, err := model.GetUserByID(user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Revision != before.Revision || after.SessionVersion != before.SessionVersion || after.RulesJSON != before.RulesJSON ||
+		after.Password != before.Password || after.Token != before.Token || !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatal("preference edits changed account metadata or credentials")
+	}
+	beforeJSON, err := json.Marshal(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterJSON, err := json.Marshal(after)
+	if err != nil || string(afterJSON) != string(beforeJSON) {
+		t.Fatalf("preference edits changed public account JSON: %s, %v", afterJSON, err)
+	}
+}
+
+func TestConcurrentUserPreferencePatches(t *testing.T) {
+	testutil.InitModel(t)
+	user := testutil.CreateUser(t, "alice")
+	type outcome struct {
+		value string
+		err   error
+	}
+	start := make(chan struct{})
+	results := make(chan outcome, 2)
+	for _, value := range []string{"true", "false"} {
+		go func() {
+			<-start
+			_, err := model.PatchUserPreferences(user.ID, 0, map[string]json.RawMessage{"showSuggestions": json.RawMessage(value)})
+			results <- outcome{value, err}
+		}()
+	}
+	close(start)
+	var winner string
+	var conflicts int
+	for range 2 {
+		result := <-results
+		switch {
+		case result.err == nil:
+			winner = result.value
+		case errors.Is(result.err, model.ErrStalePreferenceRevision):
+			conflicts++
+		default:
+			t.Fatalf("unexpected preference write error: %v", result.err)
+		}
+	}
+	if conflicts != 1 {
+		t.Fatalf("two edits based on revision zero produced %d conflicts, want one", conflicts)
+	}
+	saved, err := model.GetUserPreferences(user.ID)
+	if err != nil || saved.Revision != 1 || string(saved.Overrides["showSuggestions"]) != winner {
+		t.Fatalf("winning edit was lost: %+v, %v", saved, err)
+	}
+}
+
+func TestUserPreferencePatchIsAtomic(t *testing.T) {
+	testutil.InitModel(t)
+	user := testutil.CreateUser(t, "alice")
+	prefs, err := model.PatchUserPreferences(user.ID, 0, nil)
+	if err != nil || prefs.Revision != 0 {
+		t.Fatalf("empty patch = %+v, %v; want initial revision", prefs, err)
+	}
+	for _, invalid := range []string{`"dark`, "\vnull"} {
+		_, err = model.PatchUserPreferences(user.ID, 0, map[string]json.RawMessage{
+			"showSuggestions": json.RawMessage("false"),
+			"theme":           json.RawMessage(invalid),
+		})
+		if err == nil {
+			t.Fatalf("invalid JSON value %q accepted", invalid)
+		}
+	}
+	prefs, err = model.GetUserPreferences(user.ID)
+	if err != nil || prefs.Revision != 0 || len(prefs.Overrides) != 0 {
+		t.Fatalf("invalid patch partially applied: %+v, %v", prefs, err)
+	}
+}
+
+func TestUserPreferencesRequireActiveOwner(t *testing.T) {
+	testutil.InitModel(t)
+	alice := testutil.CreateUser(t, "alice")
+	bob := testutil.CreateUser(t, "bob")
+	change := map[string]json.RawMessage{"showSuggestions": json.RawMessage("true")}
+	if _, err := model.PatchUserPreferences(alice.ID, 0, change); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := model.GetUserPreferences(bob.ID)
+	if err != nil || prefs.Revision != 0 || len(prefs.Overrides) != 0 {
+		t.Fatalf("Alice's edit affected Bob: %+v, %v", prefs, err)
+	}
+	if err := model.DB.Model(alice).UpdateColumn("deleted_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint{0, alice.ID, bob.ID + 1} {
+		if _, err := model.GetUserPreferences(id); !errors.Is(err, model.ErrUserNotFound) {
+			t.Errorf("read for inactive or missing user %d: %v", id, err)
+		}
+		if _, err := model.PatchUserPreferences(id, 1, change); !errors.Is(err, model.ErrUserNotFound) {
+			t.Errorf("patch for inactive or missing user %d: %v", id, err)
+		}
+	}
+}
 
 func TestSaveUserRulesRequiresExistingOwner(t *testing.T) {
 	testutil.InitModel(t)

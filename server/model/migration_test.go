@@ -133,6 +133,14 @@ func TestMigrationAddsUserVersions(t *testing.T) {
 	if err := DB.Model(&User{}).Select("revision").Where("id = ?", 1).Scan(&revision).Error; err != nil || revision != 1 {
 		t.Fatalf("existing account revision = %d, want 1, error = %v", revision, err)
 	}
+	var overrides string
+	var preferenceRevision uint64
+	if err := DB.Raw("SELECT preferences_json, preference_revision FROM users WHERE id = 1").Row().Scan(&overrides, &preferenceRevision); err != nil {
+		t.Fatalf("read migrated preferences: %v", err)
+	}
+	if overrides != "{}" || preferenceRevision != 0 {
+		t.Fatalf("migrated preferences = %s at revision %d, want {} at revision 0", overrides, preferenceRevision)
+	}
 	user, err := GetUserByID(1)
 	if err != nil {
 		t.Fatal(err)

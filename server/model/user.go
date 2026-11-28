@@ -5,6 +5,7 @@
 package model
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -89,15 +90,16 @@ func usableAdministrators(db *gorm.DB, policy accountPolicy, local bool) *gorm.D
 }
 
 var (
-	ErrUserNotFound      = errors.New("user not found")
-	ErrInvalidPassword   = errors.New("invalid password")
-	ErrUserAlreadyExists = errors.New("user already exists")
-	ErrEmptyPassword     = errors.New("password must not be empty")
-	ErrInvalidUserUpdate = errors.New("invalid user update")
-	ErrStaleUserRevision = errors.New("user revision has changed")
-	ErrLastAdmin         = errors.New("cannot remove the last administrator")
-	ErrLastRecoveryAdmin = errors.New("cannot remove the last independent local recovery administrator")
-	ErrAdminRequired     = errors.New("administrator privileges required")
+	ErrUserNotFound            = errors.New("user not found")
+	ErrInvalidPassword         = errors.New("invalid password")
+	ErrUserAlreadyExists       = errors.New("user already exists")
+	ErrEmptyPassword           = errors.New("password must not be empty")
+	ErrInvalidUserUpdate       = errors.New("invalid user update")
+	ErrStaleUserRevision       = errors.New("user revision has changed")
+	ErrStalePreferenceRevision = errors.New("user preference revision has changed")
+	ErrLastAdmin               = errors.New("cannot remove the last administrator")
+	ErrLastRecoveryAdmin       = errors.New("cannot remove the last independent local recovery administrator")
+	ErrAdminRequired           = errors.New("administrator privileges required")
 )
 
 type User struct {
@@ -109,8 +111,10 @@ type User struct {
 	RulesJSON string `gorm:"column:rules_json;default:'{}'" json:"-"`
 	OAuthID   string `gorm:"index" json:"-"`
 	// Zero preserves sessions from before session versioning was introduced.
-	SessionVersion uint   `gorm:"not null;default:0" json:"-"`
-	Revision       uint64 `gorm:"not null;default:1" json:"-"`
+	SessionVersion     uint   `gorm:"not null;default:0" json:"-"`
+	Revision           uint64 `gorm:"not null;default:1" json:"-"`
+	PreferencesJSON    string `gorm:"column:preferences_json;not null;default:'{}'" json:"-"`
+	PreferenceRevision uint64 `gorm:"not null;default:0" json:"-"`
 }
 
 type UserChanges struct {
@@ -299,6 +303,72 @@ func SaveUserRules(userID uint, rules *config.Rules) error {
 		return ErrUserNotFound
 	}
 	return nil
+}
+
+// UserPreferences contains only explicit overrides. An absent key inherits its default.
+type UserPreferences struct {
+	Revision  uint64
+	Overrides map[string]json.RawMessage
+}
+
+func GetUserPreferences(userID uint) (*UserPreferences, error) {
+	if userID == 0 {
+		return nil, ErrUserNotFound
+	}
+	var user User
+	err := DB.Select("preferences_json", "preference_revision").Where("deleted_at IS NULL").First(&user, userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	prefs := &UserPreferences{Revision: user.PreferenceRevision}
+	if err := json.Unmarshal([]byte(user.PreferencesJSON), &prefs.Overrides); err != nil {
+		return nil, err
+	}
+	if prefs.Overrides == nil {
+		return nil, errors.New("stored user preferences must be a JSON object")
+	}
+	return prefs, nil
+}
+
+// PatchUserPreferences merges explicit overrides at the supplied revision.
+// A JSON null removes the override. Account and session revisions are independent.
+func PatchUserPreferences(userID uint, revision uint64, changes map[string]json.RawMessage) (*UserPreferences, error) {
+	prefs, err := GetUserPreferences(userID)
+	if err != nil {
+		return nil, err
+	}
+	if prefs.Revision != revision || revision >= math.MaxInt64 {
+		return nil, ErrStalePreferenceRevision
+	}
+	if len(changes) == 0 {
+		return prefs, nil
+	}
+	for key, value := range changes {
+		if value == nil || bytes.Equal(bytes.Trim(value, " \t\r\n"), []byte("null")) {
+			delete(prefs.Overrides, key)
+		} else {
+			prefs.Overrides[key] = value
+		}
+	}
+	encoded, err := json.Marshal(prefs.Overrides)
+	if err != nil {
+		return nil, err
+	}
+	prefs.Revision++
+	result := DB.Model(&User{}).Where("id = ? AND deleted_at IS NULL AND preference_revision = ?", userID, revision).UpdateColumns(map[string]any{
+		"preferences_json":    string(encoded),
+		"preference_revision": prefs.Revision,
+	})
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, ErrStalePreferenceRevision
+	}
+	return prefs, nil
 }
 
 func CreateUser(username, password string, isAdmin bool) (*User, error) {
