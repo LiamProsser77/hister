@@ -12,6 +12,7 @@ const returnPages = new Set([
   '/api-docs',
   '/preview',
   '/extractors',
+  '/preferences',
   '/settings',
 ]);
 

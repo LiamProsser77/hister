@@ -2408,8 +2408,8 @@ test('authorized navigation edits typed App fields and saves one draft across ta
   });
   await page.goto('/help');
   await page.getByRole('button', { name: 'Open navigation menu' }).click();
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Instance settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Instance settings', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('My archive');
   await page.getByRole('spinbutton', { name: 'Snippet length', exact: true }).fill('420');
   await page.getByRole('combobox', { name: 'Color scheme', exact: true }).selectOption('dark');
@@ -2957,6 +2957,35 @@ test('categories without defined groups keep all their fields visible', async ({
   );
 });
 
+test('operators can move between a bookmarked instance setting and their preferences', async ({
+  page,
+}) => {
+  await settingsAPI(page);
+  await page.goto('/settings?tab=server#setting-server.address-row');
+  await expect(page.getByRole('tab', { name: 'Server', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('heading', { name: 'Instance settings', exact: true })).toBeVisible();
+  const personal = page.getByRole('link', { name: 'My preferences', exact: true });
+  await expect(personal).toBeVisible();
+  await personal.click();
+  await expect(page).toHaveURL('/preferences');
+  await expect(page).toHaveTitle('My preferences | Nogon');
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'My preferences', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(
+    page.getByRole('menuitem', { name: 'Instance settings', exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Instance settings', exact: true }).click();
+  await expect(page).toHaveURL('/settings');
+  await expect(page.getByRole('heading', { name: 'Instance settings', exact: true })).toBeVisible();
+});
+
 test('nonadministrators cannot navigate to private settings or enter a login loop', async ({
   page,
 }) => {
@@ -2968,9 +2997,15 @@ test('nonadministrators cannot navigate to private settings or enter a login loo
   await page.goto('/settings');
   await expect(page.getByRole('alert')).toContainText('You do not have permission');
   await page.getByRole('button', { name: 'Open navigation menu' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0);
-  expect(privateReads).toBe(0);
+  await expect(page.getByRole('menuitem', { name: 'Instance settings', exact: true })).toHaveCount(
+    0,
+  );
   await expect(page).toHaveURL(/\/settings$/);
+  await page.getByRole('menuitem', { name: 'My preferences', exact: true }).click();
+  await expect(page).toHaveURL('/preferences');
+  await expect(page.getByRole('heading', { name: 'My preferences', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Instance settings', exact: true })).toHaveCount(0);
+  expect(privateReads).toBe(0);
 });
 
 test('source tooltips show explicit locks and overridden web selections on click', async ({
@@ -3005,7 +3040,7 @@ test('source tooltips show explicit locks and overridden web selections on click
   await expect(tooltip).toContainText('A stored web selection is overridden by this source.');
   await expect(info).toHaveAccessibleDescription(/Source: Environment/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('heading', { name: 'Settings', exact: true }).click();
+  await page.getByRole('heading', { name: 'Instance settings', exact: true }).click();
   await expect(tooltip).not.toBeVisible();
   await expect(region.getByRole('textbox')).toHaveCount(0);
   await expect(region.getByText('Managed title', { exact: true })).toBeVisible();
@@ -3056,10 +3091,10 @@ test('source tooltips remain readable on hover and dismiss with Escape', async (
   await expect(tooltip).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(tooltip).not.toBeVisible();
-  await page.getByRole('heading', { name: 'Settings', exact: true }).hover();
+  await page.getByRole('heading', { name: 'Instance settings', exact: true }).hover();
   await info.hover();
   await expect(tooltip).toBeVisible();
-  await page.getByRole('heading', { name: 'Settings', exact: true }).hover();
+  await page.getByRole('heading', { name: 'Instance settings', exact: true }).hover();
   await expect(tooltip).not.toBeVisible();
 });
 

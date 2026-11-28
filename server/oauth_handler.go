@@ -52,7 +52,7 @@ func authReturnPath(target, prefix string) string {
 	}
 	page := strings.TrimSuffix(strings.TrimPrefix(u.Path, prefix), "/")
 	switch page {
-	case "", "/add", "/rules", "/history", "/profile", "/help", "/about", "/api-docs", "/preview", "/extractors", "/settings":
+	case "", "/add", "/rules", "/history", "/profile", "/help", "/about", "/api-docs", "/preview", "/extractors", "/preferences", "/settings":
 	default:
 		return home
 	}

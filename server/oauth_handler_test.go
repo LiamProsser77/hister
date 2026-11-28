@@ -267,6 +267,7 @@ func TestOAuthReturnDestination(t *testing.T) {
 		{"search", "/nogon/?q=needle+label%3Aresearch#results", "/?q=needle+label%3Aresearch#results"},
 		{"rules", "/nogon/rules#aliases", "/rules#aliases"},
 		{"settings", "/nogon/settings#server", "/settings#server"},
+		{"personal settings", "/nogon/preferences?source=bookmark#search", "/preferences?source=bookmark#search"},
 		{"default", "", "/"},
 		{"external", "https://outside.example/", "/"},
 		{"scheme relative", "//outside.example/", "/"},

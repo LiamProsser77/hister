@@ -210,7 +210,7 @@ Secret fields use `set` with an action object such as `{"action":"keep"}`,
 `reset` remains a separate setting operation. Secret collection members use opaque references
 scoped to the current revision. Read fresh state after a conflict before rebuilding a collection
 edit. Do not submit redacted display text as a value or persist credentials in browser storage.
-Public `GET /api/config` exposes only the `canConfigure` capability for Settings navigation,
+Public `GET /api/config` exposes only the `canConfigure` capability for Instance settings navigation,
 not private editor state.
 
 Validation can preview `app.user_handling`, `app.access_token`, `app.public`, and

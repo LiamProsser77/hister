@@ -112,7 +112,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'bool',
       defaultValue: 'false',
       scopes: ['server'],
-      description: 'Sets the default for Show suggestions in the search Actions menu. Sign in to a personal account to save your choice across browsers. Visitors and people using a shared token save their choice in this browser. If browser storage is unavailable, that choice lasts for the current tab. Choose Use default to follow the instance setting again.',
+      description: 'Sets the default for Show suggestions in My preferences and the search Actions menu. Sign in to a personal account to save your choice across browsers. Visitors and people using a shared token save their choice in this browser. If browser storage is unavailable, that choice lasts for the current tab. Choose Use default to follow the instance setting again.',
     },
     {
       name: 'redirect_on_no_results',
@@ -271,13 +271,13 @@ description: 'Explore every configuration section, option, default value, enviro
       name: 'pdf_parser.selected',
       type: 'string',
       defaultValue: '(configured command if present, otherwise builtin)',
-      description: 'Reader for future PDFs. Choose builtin, configured for the existing command, or a profile name. Editable in Settings.',
+      description: 'Reader for future PDFs. Choose builtin, configured for the existing command, or a profile name. Editable in Instance settings.',
     },
     {
       name: 'pdf_parser.profiles',
       type: 'map',
       defaultValue: '(none)',
-      description: 'Named external PDF parsers offered in Settings. Start each name with a lowercase letter or digit. Names can also contain underscores and hyphens. The names builtin and configured are reserved.',
+      description: 'Named external PDF parsers offered in Instance settings. Start each name with a lowercase letter or digit. Names can also contain underscores and hyphens. The names builtin and configured are reserved.',
     },
     {
       name: 'pdf_parser.command',
@@ -674,7 +674,7 @@ description: 'Explore every configuration section, option, default value, enviro
   ];
 </script>
 
-Use **Settings** in the web interface to configure Nogon, or manage selected settings in a YAML
+Use **Instance settings** in the web interface to configure Nogon, or manage selected settings in a YAML
 file. A main configuration file is optional. Nogon selects a primary config path using this precedence:
 
 1. The path supplied with `--config`.
@@ -741,7 +741,7 @@ For each setting, the highest priority source wins:
 4. Saved web selections in `<app.directory>/config.web.yml`.
 5. Built in defaults for the installed version.
 
-Settings shows each value's source. Main file, environment, and startup flag values are locked,
+The instance editor shows each value's source. Main file, environment, and startup flag values are locked,
 including explicit `false`, zero, empty values, and values equal to a default. Commented examples
 do not lock settings. Removing an overriding value exposes any saved web selection underneath it.
 
@@ -814,7 +814,9 @@ nogon listen --config /path/to/my/config.yml
 
 ## Settings in the Web Interface
 
-Open **Settings** from the navigation menu, edit fields in any category, then select **Save and apply**
+Open **My preferences** from the navigation menu to change how search works for you. **Show suggestions** is also available under **Actions** in search results. Changes in either place take effect immediately. Select **Use default** to follow the instance setting again.
+
+To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**
 for the complete draft. **Discard changes** abandons unsaved edits. Validation errors appear beside
 fields and keep the draft available to correct.
 
@@ -824,7 +826,7 @@ that enable it. Your unsaved edits stay in place.
 
 Web configuration requires administrator access in multi user instances. Token protected instances
 require signing in; instances without authentication need no login. Public search access does not
-grant anonymous visitors access to Settings on an authenticated instance.
+grant anonymous visitors access to Instance settings on an authenticated instance.
 
 Under **App → Access**, **Allow search without signing in** appears when you set an access
 token or enable user accounts. You can change both in one save. With anonymous search enabled,
@@ -933,14 +935,14 @@ review. Enabling SQL debugging or profiling, changing the embedding destination,
 replacing sensitive content patterns requires this review but no later access confirmation.
 
 Connection and authentication changes, including the listen address and disabling user handling,
-apply temporarily. Open Settings at the displayed destination, sign in again if requested, and
+apply temporarily. Open Instance settings at the displayed destination, sign in again if requested, and
 confirm working access within two minutes to save the complete draft. Changed OAuth settings
 require a new login through that provider. Credentials are not forwarded to a changed destination.
 Only one OAuth provider can change at a time; providers that manage administrator roles remain
 file managed.
 
 Access changes that leave user handling enabled require an existing usable administrator, including
-an independent local recovery administrator when OIDC manages roles. Settings does not create the
+an independent local recovery administrator when OIDC manages roles. The instance editor does not create the
 first administrator; see [User Handling](/docs/user-handling#activation).
 
 Canceling after activation restores the previous configuration. Timeout or restart also restores
@@ -949,14 +951,14 @@ fails, wait for rollback and reconnect at the original address with the previous
 Other saves and reloads are unavailable while confirmation is pending.
 
 When disabling authentication, keep the originating page open. Its private confirmation code is
-needed to confirm or restore settings. For a changed destination, copy the code into that Settings
-page yourself. It cannot be recovered after closing or reloading the originating page. If the code
+needed to confirm or restore settings. If the destination changes, open **Instance settings**
+at the new destination and paste the code there. It cannot be recovered after closing or reloading the originating page. If the code
 or activation response is lost, wait for rollback. Restoring settings does not undo indexing or
 other work already performed while the temporary settings were active.
 
 ## Recovering Saved Settings
 
-If Settings is unavailable or Nogon cannot load its configuration:
+If Instance settings is unavailable or Nogon cannot load its configuration:
 
 1. Stop Nogon and locate `config.web.yml` in the instance's data directory. Use the same main
    configuration, environment, and startup flags as the service.
@@ -1193,7 +1195,7 @@ When multiple filters are specified, they are applied in order: excludes first, 
 
 ## Local Directory Indexing
 
-The `indexer.directories` option lets you index local files so they appear alongside your browser history in search results. You do not need to run `nogon import file` for configured directories that the server can access. After editing the configuration file, reload or restart the Nogon server. Changes saved in Settings apply immediately. Nogon scans the directories, then a file watcher monitors them so new and modified files are indexed automatically.
+The `indexer.directories` option lets you index local files so they appear alongside your browser history in search results. You do not need to run `nogon import file` for configured directories that the server can access. After editing the configuration file, reload or restart the Nogon server. Changes saved in Instance settings apply immediately. Nogon scans the directories, then a file watcher monitors them so new and modified files are indexed automatically.
 
 ```yaml
 indexer:
@@ -1545,7 +1547,7 @@ indexer:
 
 Use `languages` to limit detection to at least two distinct supported languages, `language_detection_accuracy: high` to improve detection of short text, or `keep_stopwords: true` to keep common words searchable. Regional codes and aliases count as the same language.
 
-In **Settings → Indexer**, turn on **Detect languages** to edit the language list and detection accuracy. Turning detection off keeps both saved choices for the next time you enable it.
+In **Instance settings → Indexer**, turn on **Detect languages** to edit the language list and detection accuracy. Turning detection off keeps both saved choices for the next time you enable it.
 
 Setting `detect_languages: false` turns off automatic detection for newly processed documents. Existing documents remain searchable, and manual language pins are preserved. These settings also apply to service imports run from the command line.
 
@@ -1556,7 +1558,7 @@ See [Language Settings and Detection](/docs/language-detection) for supported co
 ## `hotkeys.web` Section
 
 Defines keyboard shortcuts for the search page. Configure key combinations and actions in
-**Settings → Hotkeys**. Changes take effect when
+**Instance settings → Hotkeys**. Changes take effect when
 you return to search. Reload other open search tabs to pick them up. Some combinations are reserved
 by your browser or operating system.
 

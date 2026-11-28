@@ -40,7 +40,7 @@ The same handlers process snapshots created with `nogon import file`. These impo
 
 ## External PDF Parser
 
-Nogon uses its built in PDF reader by default. To make Poppler available in Settings, install `pdftotext` and add a named parser to your main configuration.
+Nogon uses its built in PDF reader by default. To make Poppler available in Instance settings, install `pdftotext` and add a named parser to your main configuration.
 
 ```yaml
 indexer:
@@ -53,9 +53,9 @@ indexer:
 
 After editing the active file, select **Refresh settings**, then **Reload configuration**, or run `nogon reload`. If this is a new configuration file, restart Nogon with `--config FILENAME`.
 
-Open **Settings → Indexer → PDF extraction**. Choose **poppler**, set the timeout if needed, and select **Save and apply**. Choose **Built in** to switch back. You can add more named parsers under `profiles`. Switch away from a selected profile before removing it.
+Open **Instance settings → Indexer → PDF extraction**. Choose **poppler**, set the timeout if needed, and select **Save and apply**. Choose **Built in** to switch back. You can add more named parsers under `profiles`. Switch away from a selected profile before removing it.
 
-An existing `pdf_parser.command` and its `args` appear as **Configured command** and stay selected until you choose another reader. To set the selection in the main file, use `pdf_parser.selected` with a profile name, `builtin`, or `configured` for the existing command. Setting the selection or timeout in the main file locks that field in Settings.
+An existing `pdf_parser.command` and its `args` appear as **Configured command** and stay selected until you choose another reader. To set the selection in the main file, use `pdf_parser.selected` with a profile name, `builtin`, or `configured` for the existing command. Setting the selection or timeout in the main file locks that field in Instance settings.
 
 The command must read PDF bytes from standard input and write plain UTF 8 text to standard output. It runs directly, with each `args` entry passed literally. Use an executable wrapper script for parsers that need a filename or produce a different output format.
 

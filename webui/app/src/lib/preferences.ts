@@ -9,11 +9,14 @@ type BooleanConfigKey = {
 interface BooleanPreferenceField {
   kind: 'boolean';
   label: string;
-  group: string;
+  group: PreferenceGroupKey;
   instanceDefault: BooleanConfigKey;
   fallback: boolean;
   browserKey: string;
 }
+
+export const preferenceGroups = [{ key: 'search', label: 'Search' }] as const;
+export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
 
 export const preferenceFields = {
   showSuggestions: {

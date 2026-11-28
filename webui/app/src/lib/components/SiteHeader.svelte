@@ -43,11 +43,13 @@
   ];
 
   const extensionBrowser = detectExtensionBrowser(navigator.userAgent);
-  const secondaryMenuItems = $derived(
-    config?.canConfigure
-      ? [{ label: 'Settings', href: 'settings', color: 'var(--nogon-indigo)' }, ...secondaryItems]
-      : secondaryItems,
-  );
+  const secondaryMenuItems = $derived([
+    { label: 'My preferences', href: 'preferences', color: 'var(--nogon-indigo)' },
+    ...(config?.canConfigure
+      ? [{ label: 'Instance settings', href: 'settings', color: 'var(--nogon-indigo)' }]
+      : []),
+    ...secondaryItems,
+  ]);
   const menuItems = $derived(
     extensionBrowser
       ? [

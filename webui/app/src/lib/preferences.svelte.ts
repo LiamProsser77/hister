@@ -4,7 +4,12 @@ import { createContext, untrack } from 'svelte';
 import type { AppConfig } from './api.js';
 import { AccountPreferences } from './account-preferences.svelte.js';
 import { BrowserPreferences } from './browser-preferences.svelte.js';
-import { preferenceFields, type PreferenceKey, type PreferenceValue } from './preferences.js';
+import {
+  preferenceFields,
+  preferenceKeys,
+  type PreferenceKey,
+  type PreferenceValue,
+} from './preferences.js';
 
 class Preferences {
   private browser = new BrowserPreferences();
@@ -27,12 +32,19 @@ class Preferences {
     });
   }
 
+  get scope() {
+    if (!this.storage) return null;
+    if (this.account) return 'account';
+    return preferenceKeys.every((key) => this.browser.read(key)?.temporary) ? 'tab' : 'browser';
+  }
+
   read(key: PreferenceKey) {
     const field = preferenceFields[key];
     const choice = this.storage?.read(key);
-    const configured = this.config()?.[field.instanceDefault];
+    const defaultValue = this.config()?.[field.instanceDefault] ?? field.fallback;
     return {
-      value: choice?.value ?? configured ?? field.fallback,
+      value: choice?.value ?? defaultValue,
+      defaultValue,
       overridden: choice?.value !== undefined,
       temporary: choice?.temporary ?? false,
       status: this.storage?.status ?? 'loading',

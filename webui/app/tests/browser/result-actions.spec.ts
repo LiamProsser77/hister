@@ -123,7 +123,10 @@ test('suggestions work for the current tab when browser storage is blocked', asy
   await expect(
     page.getByText('Browser storage is unavailable. Changes apply to this tab.'),
   ).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'My preferences' }).click();
+  await expect(page.getByText('Changes apply to this tab', { exact: true })).toBeVisible();
+  await expect(preference).not.toBeChecked();
+  await page.goBack();
   await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
   await page.reload();
   await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'list');
@@ -657,10 +660,12 @@ for (const [query, deletionQuery] of [
     await page.getByRole('button', { name: 'Delete all matching results', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Delete all matching results' });
     await expect(confirmation).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(confirmation).toContainText('all 6 result(s)');
     expect(requests).toHaveLength(0);
     await confirmation.getByRole('button', { name: 'No', exact: true }).click();
     await expect(confirmation).toHaveCount(0);
+    await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.locator('[data-result]')).toHaveCount(6);
     expect(requests).toHaveLength(0);
     await page.getByRole('button', { name: 'Delete all matching results', exact: true }).click();

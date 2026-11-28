@@ -15,6 +15,101 @@ async function openPreferences(page: Page) {
   return page.getByRole('checkbox', { name: 'Show suggestions' });
 }
 
+test('visitors can edit their preferences before searching', async ({ page }) => {
+  await mockAPI(page, {
+    canWrite: false,
+    config: {
+      authMode: 'user',
+      authenticated: false,
+      public: true,
+      canConfigure: false,
+      showSuggestions: true,
+    },
+  });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/preferences' || path.startsWith('/api/settings')) requests.push(path);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Instance settings', exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByRole('menuitem', { name: 'My preferences', exact: true }).click();
+  await expect(page).toHaveURL('/preferences');
+  await expect(page.getByRole('heading', { name: 'My preferences', exact: true })).toBeVisible();
+  await expect(page.getByText('Saved in this browser', { exact: true })).toBeVisible();
+  const search = page.getByRole('region', { name: 'Search', exact: true });
+  const control = search.getByRole('checkbox', { name: 'Show suggestions', exact: true });
+  await expect(control).toBeChecked();
+  await expect(search.getByText('Instance default (on)', { exact: true })).toBeVisible();
+  await control.focus();
+  await control.press('Space');
+  await expect(control).not.toBeChecked();
+  await page.reload();
+  await expect(
+    search.getByRole('button', { name: 'Use default for Show suggestions' }),
+  ).toBeVisible();
+  await expect(control).not.toBeChecked();
+  expect(requests).toEqual([]);
+});
+
+for (const scope of ['browser', 'account'] as const) {
+  test(`Search and My preferences share the ${scope} choice without saving on navigation`, async ({
+    page,
+  }) => {
+    const account = scope === 'account';
+    await mockAPI(page, {
+      canWrite: false,
+      config: { ...alice, authenticated: account, canConfigure: false, showSuggestions: true },
+    });
+    const patches: unknown[] = [];
+    let reads = 0;
+    let saved = snapshot('initial', {});
+    await page.route('**/api/preferences', (route) => {
+      if (route.request().method() === 'GET') reads++;
+      else {
+        const patch = route.request().postDataJSON();
+        if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+        patches.push(patch);
+        const value = patch.changes.showSuggestions;
+        saved = snapshot('rev-' + patches.length, value === null ? {} : { showSuggestions: value });
+      }
+      return route.fulfill({ json: saved });
+    });
+    const control = await openPreferences(page);
+    await expect(control).toBeChecked();
+    await control.uncheck();
+    await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
+    const personal = page.getByRole('link', { name: 'My preferences', exact: true });
+    await expect(personal).toBeVisible();
+    await personal.press('Enter');
+    await expect(page).toHaveURL('/preferences');
+    await expect(
+      page.getByText(account ? 'Saved to your account, alice' : 'Saved in this browser', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(control).not.toBeChecked();
+    await expect(control).toHaveAccessibleDescription('Your choice. Instance default (on)');
+    const set = { revision: 'initial', changes: { showSuggestions: false } };
+    expect(patches).toEqual(account ? [set] : []);
+    expect(reads).toBe(account ? 1 : 0);
+    await page.getByRole('button', { name: 'Use default for Show suggestions' }).click();
+    await expect(control).toBeChecked();
+    await expect(control).toHaveAccessibleDescription('Instance default (on)');
+    await page.goBack();
+    const searchbox = page.getByRole('searchbox');
+    await expect(searchbox).toHaveAttribute('aria-autocomplete', 'list');
+    await page.reload();
+    await expect(searchbox).toHaveAttribute('aria-autocomplete', 'list');
+    expect(patches).toEqual(
+      account ? [set, { revision: 'rev-1', changes: { showSuggestions: null } }] : [],
+    );
+  });
+}
+
 test('a second browser reads account suggestions and logout restores the browser choice', async ({
   page,
   browser,
@@ -119,14 +214,26 @@ test('a failed account save can be retried without writing the browser preferenc
 }) => {
   await mockAPI(page, { config: alice });
   const patches: unknown[] = [];
-  await page.route('**/api/preferences', (route) => {
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/preferences', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: snapshot('first', {}) });
     patches.push(route.request().postDataJSON());
-    if (patches.length === 1) return route.fulfill({ status: 503 });
+    if (patches.length === 1) {
+      await release.promise;
+      return route.fulfill({ status: 503 });
+    }
     return route.fulfill({ json: snapshot('saved', { showSuggestions: true }) });
   });
   const control = await openPreferences(page);
-  await control.check();
+  try {
+    await control.check();
+    await expect(page.getByText('Saving preferences…')).toBeVisible();
+    await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+    await expect(page).toHaveURL('/preferences');
+    await expect(page.getByText('Saving preferences…')).toBeVisible();
+  } finally {
+    release.resolve();
+  }
   await expect(page.getByText('Could not save account preferences.')).toBeVisible();
   await expect(control).toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem('hister-show-suggestions'))).toBeNull();
@@ -220,7 +327,7 @@ for (const status of [200, 503]) {
       await control.uncheck();
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Open navigation menu' }).click();
-      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Instance settings', exact: true }).click();
       Object.assign(config, { userId: 9, username: 'bob' });
       await page.getByRole('button', { name: 'Refresh settings' }).click();
       await expect.poll(() => reads).toEqual([7, 9]);

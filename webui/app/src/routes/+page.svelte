@@ -19,7 +19,7 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
-  import PreferenceCheckbox from '#lib/components/PreferenceCheckbox.svelte';
+  import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
   import { ResultState } from '#lib/result-state.svelte.js';
@@ -969,6 +969,7 @@
 
   function cancelDeleteAll() {
     showDeleteAllConfirm = false;
+    actionsDropdownOpen = true;
   }
 
   const resultStates = new Map<string, ResultState>();
@@ -2236,7 +2237,16 @@
                     class="border-brutal-border bg-card-surface w-80 max-w-[calc(100vw-1rem)] rounded-none border-[3px] p-3 shadow-[4px_4px_0_var(--brutal-shadow)]"
                   >
                     <div class="space-y-3">
-                      <PreferenceCheckbox preferenceKey="showSuggestions" />
+                      <PreferenceGroup group="search" />
+                      <a
+                        href={resolve('/preferences')}
+                        class="font-inter text-nogon-indigo inline-block text-xs font-semibold underline underline-offset-2"
+                        onkeydown={(event) => {
+                          if (event.key !== 'Escape') event.stopPropagation();
+                        }}
+                      >
+                        My preferences
+                      </a>
                       <Separator class="bg-border-brand-muted" />
                       {#if hasResults && previewState.isDesktop && !previewState.panelOpen && !disablePreviews}
                         <Button
@@ -2383,6 +2393,7 @@
                               size="sm"
                               class="border-nogon-rose text-nogon-rose hover:bg-nogon-rose/10 h-7 w-full border-[2px] text-xs"
                               onclick={() => {
+                                actionsDropdownOpen = false;
                                 showDeleteAllConfirm = true;
                               }}
                             >

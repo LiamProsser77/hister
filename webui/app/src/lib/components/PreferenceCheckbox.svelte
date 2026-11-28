@@ -6,6 +6,7 @@
   let { preferenceKey }: { preferenceKey: PreferenceKey } = $props();
   const preferences = getPreferences();
   const label = $derived(preferenceFields[preferenceKey].label);
+  const sourceId = $props.id();
   const preference = $derived(preferences.read(preferenceKey));
   const editable = $derived(preference.status === 'ready' || preference.status === 'saving');
   const problems: Partial<Record<typeof preference.status, { message: string; action: string }>> = {
@@ -25,6 +26,7 @@
   <input
     type="checkbox"
     checked={preference.value}
+    aria-describedby={sourceId}
     disabled={!editable}
     onchange={(event) => preferences.set(preferenceKey, event.currentTarget.checked)}
     onkeydown={(event) => {
@@ -34,6 +36,11 @@
   />
   {label}
 </label>
+<p id={sourceId} class="font-inter text-text-brand-muted text-xs">
+  {preference.overridden ? 'Your choice. ' : ''}Instance default ({preference.defaultValue
+    ? 'on'
+    : 'off'})
+</p>
 {#if preference.overridden}
   <Button
     variant="link"

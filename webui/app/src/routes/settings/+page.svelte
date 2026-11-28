@@ -2,6 +2,7 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { beforeNavigate, goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { Badge } from '@nogon/components/ui/badge';
   import { Button } from '@nogon/components/ui/button';
@@ -672,7 +673,7 @@
   }
 </script>
 
-<svelte:head><title>Settings | Nogon</title></svelte:head>
+<svelte:head><title>Instance settings | Nogon</title></svelte:head>
 <svelte:window onbeforeunload={beforeUnload} />
 
 {#snippet requirements(condition: SettingCondition, ancestors: string[])}
@@ -704,17 +705,27 @@
 <div class="bg-page-bg text-text-brand flex min-h-0 flex-1 flex-col">
   <div class="flex min-h-0 w-full flex-1 flex-col pt-5">
     <div class="flex shrink-0 flex-col px-4 md:px-6">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="font-space text-2xl font-bold tracking-tight">Settings</h2>
-        {#if !denied && !access}<Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onclick={refreshSettings}
-            size="sm"
-          >
-            Refresh settings
-          </Button>{/if}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-space text-2xl font-bold tracking-tight">Instance settings</h2>
+        {#if !denied && !access}
+          <div class="flex flex-wrap items-center gap-3">
+            <a
+              href={resolve('/preferences')}
+              class="text-nogon-indigo text-sm underline underline-offset-2"
+            >
+              My preferences
+            </a>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onclick={refreshSettings}
+              size="sm"
+            >
+              Refresh settings
+            </Button>
+          </div>
+        {/if}
       </div>
       {#if settings && !denied && !access}
         <search class="my-2 w-full max-w-xl">
