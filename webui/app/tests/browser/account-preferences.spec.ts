@@ -3,7 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockAPI } from './fixtures';
 
 const alice = { authMode: 'user', userId: 7, username: 'alice', authenticated: true, public: true };
-const snapshot = (revision: string, overrides: { showSuggestions?: boolean }, user_id = 7) => ({
+const snapshot = (
+  revision: string,
+  overrides: { showSuggestions?: boolean; theme?: string },
+  user_id = 7,
+) => ({
   user_id,
   revision,
   overrides,
@@ -244,38 +248,106 @@ test('a failed account save can be retried without writing the browser preferenc
   await expect(control).toBeEnabled();
 });
 
-test('a conflicting revision can be refreshed before editing again', async ({ page }) => {
-  await mockAPI(page, { config: alice });
-  let reads = 0;
-  const patches: unknown[] = [];
-  await page.route('**/api/preferences', (route) => {
-    if (route.request().method() === 'GET') {
-      reads++;
-      return route.fulfill({
-        json: reads === 1 ? snapshot('first', {}) : snapshot('remote', { showSuggestions: false }),
-      });
-    }
-    patches.push(route.request().postDataJSON());
-    return patches.length === 1
-      ? route.fulfill({ status: 409 })
-      : route.fulfill({ json: snapshot('saved', { showSuggestions: true }) });
+for (const useMine of [false, true]) {
+  test(`a same field conflict shows both choices and keeps the ${useMine ? 'local' : 'saved'} one`, async ({
+    page,
+  }) => {
+    await mockAPI(page, { config: alice });
+    let saved = snapshot('first', { theme: 'system' });
+    const patches: unknown[] = [];
+    await page.route('**/api/preferences', (route) => {
+      if (route.request().method() === 'PATCH') {
+        const patch = route.request().postDataJSON();
+        patches.push(patch);
+        if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+        saved = snapshot('resolved', patch.changes.theme === null ? {} : patch.changes);
+      }
+      return route.fulfill({ json: saved });
+    });
+    await page.goto('/preferences');
+    const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+    await expect(theme).toHaveValue('system');
+    saved = snapshot('remote', { theme: 'dark' });
+    await theme.selectOption('');
+    const conflict = page.getByRole('group', { name: 'Theme conflict' });
+    await expect(conflict.getByRole('definition')).toHaveText(['Use instance default', 'Dark']);
+    await expect(conflict.getByRole('term')).toHaveText(['Your choice', 'Saved choice']);
+    await expect(conflict.getByRole('alert')).toBeVisible();
+    expect(patches).toHaveLength(1);
+    await conflict
+      .getByRole('button', { name: useMine ? 'Keep my choice' : 'Use saved choice' })
+      .click();
+    await expect(conflict).toHaveCount(0);
+    await expect(theme).toBeEnabled();
+    await expect(theme).toHaveValue(useMine ? '' : 'dark');
+    expect(saved.overrides).toEqual(useMine ? {} : { theme: 'dark' });
+    expect(patches).toHaveLength(useMine ? 2 : 1);
   });
-  const control = await openPreferences(page);
-  await control.check();
-  await expect(
-    page.getByText('Account preferences changed. Refresh to use the saved values.'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Refresh preferences' }).click();
-  await expect(control).not.toBeChecked();
-  await expect(
-    page.getByRole('button', { name: 'Use default for Show suggestions' }),
-  ).toBeVisible();
-  expect(patches).toHaveLength(1);
-  await control.check();
-  await expect
-    .poll(() => patches[1])
-    .toEqual({ revision: 'remote', changes: { showSuggestions: true } });
+}
+
+test('two tabs can save different fields from the same starting revision', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  let saved = snapshot('initial', {});
+  const accepted: unknown[] = [];
+  for (const tab of [page, other]) {
+    await mockAPI(tab, { config: alice });
+    await tab.route('**/api/preferences', (route) => {
+      if (route.request().method() === 'PATCH') {
+        const patch = route.request().postDataJSON();
+        if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+        accepted.push(patch);
+        saved = snapshot(String(accepted.length), { ...saved.overrides, ...patch.changes });
+      }
+      return route.fulfill({ json: saved });
+    });
+    await tab.goto('/preferences');
+    await expect(tab.getByRole('combobox', { name: 'Theme' })).toBeEnabled();
+  }
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
+  await expect.poll(() => saved.overrides.theme).toBe('light');
+  await other.getByRole('checkbox', { name: 'Show suggestions' }).check();
+  await expect.poll(() => saved.overrides).toEqual({ theme: 'light', showSuggestions: true });
+  await expect(other.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions' })).toBeChecked();
+  expect(accepted).toEqual([
+    { revision: 'initial', changes: { theme: 'light' } },
+    { revision: '1', changes: { showSuggestions: true } },
+  ]);
 });
+
+for (const interruptRead of [false, true]) {
+  test(`a lost response is reconciled ${interruptRead ? 'after retrying the read' : 'immediately'} without a duplicate write`, async ({
+    page,
+  }) => {
+    await mockAPI(page, { config: alice });
+    let saved = snapshot('initial', {});
+    const methods: string[] = [];
+    await page.route('**/api/preferences', (route) => {
+      methods.push(route.request().method());
+      if (route.request().method() === 'PATCH') {
+        saved = snapshot('committed', route.request().postDataJSON().changes);
+        return route.abort('failed');
+      }
+      if (interruptRead && methods.length === 3) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: saved });
+    });
+    await page.goto('/preferences');
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    await theme.selectOption('dark');
+    await expect.poll(() => methods).toEqual(['GET', 'PATCH', 'GET']);
+    if (interruptRead) {
+      await page.getByRole('button', { name: 'Retry save' }).click();
+      await expect.poll(() => methods).toEqual(['GET', 'PATCH', 'GET', 'GET']);
+    }
+    await expect(theme).toBeEnabled();
+    await expect(theme).toHaveValue('dark');
+    await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
+  });
+}
 
 test('an account read must match the current identity before edits are enabled', async ({
   page,
@@ -543,4 +615,172 @@ test('browser theme edits update guest tabs and leave an open account theme alon
   await expect(theme(page)).toHaveValue('');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   expect(writes).toEqual([]);
+});
+
+test('restoring a suspended tab verifies the owner before exposing or retrying pending edits', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  const writes: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({
+        json: snapshot(
+          config.username,
+          config.userId === 7 ? { theme: 'dark' } : { theme: 'system' },
+          config.userId,
+        ),
+      });
+    }
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  await expect(theme).toHaveValue('dark');
+  await theme.selectOption('light');
+  await expect(page.getByRole('button', { name: 'Retry save' })).toBeVisible();
+  Object.assign(config, { username: 'bob', userId: 9 });
+  const release = Promise.withResolvers<void>();
+  let checks = 0;
+  await page.route('**/api/config', async (route) => {
+    checks++;
+    await release.promise;
+    if (checks === 1) return route.fulfill({ status: 503 });
+    await route.fallback();
+  });
+  try {
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect.poll(() => checks).toBe(1);
+    await expect(theme).toBeDisabled();
+    await expect(theme).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await page.getByRole('button', { name: 'Retry connection' }).click();
+  await expect(theme).toHaveValue('system');
+  await expect(theme).toBeEnabled();
+  await expect(page.getByText('Saved to your account, bob')).toBeVisible();
+  expect(writes).toEqual([{ revision: 'alice', changes: { theme: 'light' } }]);
+});
+
+test('recovering a lost save preserves newer edits queued while it was in flight', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  const release = Promise.withResolvers<void>();
+  let saved = snapshot('initial', {});
+  const patches: unknown[] = [];
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+      saved = snapshot(String(patches.length), { ...saved.overrides, ...patch.changes });
+      if (patches.length === 1) {
+        await release.promise;
+        return route.abort('failed');
+      }
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  try {
+    await theme.selectOption('dark');
+    await expect.poll(() => patches.length).toBe(1);
+    await theme.selectOption('light');
+    await page.getByRole('checkbox', { name: 'Show suggestions' }).check();
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(() => saved.overrides).toEqual({ theme: 'light', showSuggestions: true });
+  expect(patches).toEqual([
+    { revision: 'initial', changes: { theme: 'dark' } },
+    { revision: '1', changes: { theme: 'light', showSuggestions: true } },
+  ]);
+});
+
+test('an independent queued edit saves while a conflicting choice awaits a decision', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  let saved = snapshot('first', { theme: 'system' });
+  const release = Promise.withResolvers<void>();
+  const attempted: unknown[] = [];
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      attempted.push(patch);
+      if (attempted.length === 1) await release.promise;
+      if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+      saved = snapshot('merged', { ...saved.overrides, ...patch.changes });
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  try {
+    await expect(theme).toHaveValue('system');
+    await theme.selectOption('light');
+    await expect.poll(() => attempted.length).toBe(1);
+    saved = snapshot('remote', { theme: 'dark' });
+    await page.getByRole('checkbox', { name: 'Show suggestions' }).check();
+  } finally {
+    release.resolve();
+  }
+  const conflict = page.getByRole('group', { name: 'Theme conflict' });
+  await expect(conflict.getByRole('definition')).toHaveText(['Light', 'Dark']);
+  expect(saved.overrides).toEqual({ theme: 'dark', showSuggestions: true });
+  expect(attempted[1]).toEqual({ revision: 'remote', changes: { showSuggestions: true } });
+  // The saved choice can change again while the user is deciding.
+  saved = snapshot('third', { showSuggestions: true });
+  await conflict.getByRole('button', { name: 'Keep my choice' }).click();
+  await expect(conflict.getByRole('definition')).toHaveText(['Light', 'Use instance default']);
+  await conflict.getByRole('button', { name: 'Use saved choice' }).click();
+  await expect(theme).toHaveValue('');
+  await expect(theme).toBeEnabled();
+  expect(attempted).toHaveLength(3);
+});
+
+test('a visible tab keeps its painted theme until the refreshed account choice arrives', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { ...alice, colorScheme: 'light' } });
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route('**/api/preferences', async (route) => {
+    reads++;
+    if (reads > 1) await release.promise;
+    return route.fulfill({
+      json: snapshot(String(reads), { theme: reads === 1 ? 'dark' : 'light' }),
+    });
+  });
+  await page.goto('/preferences');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  const verify = Promise.withResolvers<void>();
+  let checking = false;
+  await page.route('**/api/config', async (route) => {
+    checking = true;
+    await verify.promise;
+    await route.fallback();
+  });
+  try {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => checking).toBe(true);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+    verify.resolve();
+    await expect.poll(() => reads).toBe(2);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  } finally {
+    verify.resolve();
+    release.resolve();
+  }
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
 });

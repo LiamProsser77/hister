@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createContext, untrack } from 'svelte';
-import type { AppConfig } from './api.js';
+import { fetchConfig, type AppConfig } from './api.js';
 import { AccountPreferences } from './account-preferences.svelte.js';
 import { BrowserPreferences } from './browser-preferences.svelte.js';
 import {
@@ -14,6 +14,8 @@ import {
 
 class Preferences {
   private browser = new BrowserPreferences();
+  private verification = $state<'ready' | 'suspended' | 'checking' | 'error'>('ready');
+  private generation = 0;
   private userId = $derived.by(() => {
     const config = this.config();
     if (config?.authMode !== 'user' || !config.authenticated) return null;
@@ -21,7 +23,9 @@ class Preferences {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   });
   private account = $derived(this.userId === null ? null : new AccountPreferences(this.userId));
-  private storage = $derived.by(() => this.account ?? (this.config() ? this.browser : null));
+  private storage = $derived.by(() =>
+    this.verification === 'ready' && this.config() ? (this.account ?? this.browser) : null,
+  );
 
   constructor(private config: () => AppConfig | null) {
     $effect(() => {
@@ -40,6 +44,7 @@ class Preferences {
   }
 
   get status() {
+    if (this.verification === 'error') return 'identity-error';
     return this.storage?.status ?? 'loading';
   }
 
@@ -79,7 +84,41 @@ class Preferences {
   }
 
   retry() {
-    this.account?.retry();
+    if (this.verification === 'error') void this.refreshIdentity();
+    else if (this.verification === 'ready') this.account?.retry();
+  }
+
+  get conflicts() {
+    return this.verification === 'ready' ? (this.account?.conflicts ?? []) : [];
+  }
+
+  resolve(key: PreferenceKey, choice: 'local' | 'saved') {
+    if (this.verification === 'ready') this.account?.resolve(key, choice === 'local');
+  }
+
+  suspend() {
+    this.generation++;
+    this.verification = 'suspended';
+    this.account?.pause();
+  }
+
+  async refreshIdentity() {
+    if (this.verification === 'checking' || (!this.config() && this.verification === 'ready'))
+      return;
+    const generation = ++this.generation;
+    const previous = this.account;
+    this.verification = 'checking';
+    previous?.pause();
+    try {
+      const current = await fetchConfig({ fresh: true });
+      if (generation !== this.generation) return;
+      if (current !== this.config()) throw new Error('Configuration request was superseded');
+      this.verification = 'ready';
+      // A new identity gets its own adapter and initial read through the layout context.
+      if (previous === this.account) void previous?.load();
+    } catch {
+      if (generation === this.generation) this.verification = 'error';
+    }
   }
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from '@nogon/components/ui/button';
-  import { preferenceFields, type PreferenceKey } from '#lib/preferences.js';
+  import { preferenceFields, preferenceValueLabel, type PreferenceKey } from '#lib/preferences.js';
   import { getPreferences } from '#lib/preferences.svelte.js';
 
   let { preferenceKey }: { preferenceKey: PreferenceKey } = $props();
@@ -8,13 +8,7 @@
   const sourceId = $props.id();
   const field = $derived(preferenceFields[preferenceKey]);
   const preference = $derived(preferences.read(preferenceKey));
-  const defaultLabel = $derived(
-    field.kind === 'choice'
-      ? field.options.find((option) => option.value === preference.defaultValue)?.label
-      : preference.defaultValue
-        ? 'on'
-        : 'off',
-  );
+  const defaultLabel = $derived(preferenceValueLabel(preferenceKey, preference.defaultValue));
 
   function keepControlKeys(event: KeyboardEvent) {
     if (event.key !== 'Escape') event.stopPropagation();

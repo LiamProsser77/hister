@@ -73,6 +73,13 @@ export function isPreferenceChange(key: string, value: unknown): value is Prefer
 
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];
 
+export function preferenceValueLabel(key: PreferenceKey, value: PreferenceValue | null) {
+  if (value === null) return 'Use instance default';
+  const field = preferenceFields[key];
+  if (field.kind === 'boolean') return value ? 'on' : 'off';
+  return field.options.find((option) => option.value === value)?.label;
+}
+
 export interface PreferenceChoice {
   value?: PreferenceValue;
   temporary: boolean;

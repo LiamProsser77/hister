@@ -4,13 +4,17 @@ import { apiFetch } from './api.js';
 import {
   isPreferenceChange,
   preferenceFields,
+  preferenceKeys,
   type PreferenceChoice,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
 
 type Overrides = Partial<Record<PreferenceKey, PreferenceValue>>;
-type Changes = Partial<Record<PreferenceKey, PreferenceValue | null>>;
+type Value = PreferenceValue | null;
+type Changes = Partial<Record<PreferenceKey, Value>>;
+type Draft = Partial<Record<PreferenceKey, { original: Value; value: Value }>>;
+type Conflict = { key: PreferenceKey; local: Value; saved: Value };
 type Snapshot = { revision: string; overrides: Overrides };
 type Status = 'loading' | 'ready' | 'saving' | 'load-error' | 'save-error' | 'conflict';
 
@@ -28,11 +32,36 @@ function readOverrides(raw: unknown): Overrides {
   return overrides;
 }
 
+function compareDraft(draft: Draft, overrides: Overrides) {
+  const changes: Changes = {};
+  const conflicts: Conflict[] = [];
+  for (const key of preferenceKeys) {
+    const edit = draft[key];
+    if (!edit) continue;
+    const saved = overrides[key] ?? null;
+    if (saved === edit.original) changes[key] = edit.value;
+    else conflicts.push({ key, local: edit.value, saved });
+  }
+  return { changes, conflicts };
+}
+
+function confirms(snapshot: Snapshot, changes: Changes) {
+  return preferenceKeys.every(
+    (key) => changes[key] === undefined || (snapshot.overrides[key] ?? null) === changes[key],
+  );
+}
+
 /** Each account owns its snapshot, pending edits and requests until the identity changes. */
 export class AccountPreferences {
   status = $state<Status>('loading');
   private snapshot = $state.raw<Snapshot | null>(null);
-  private pending = $state.raw<Changes>({});
+  private draft = $state.raw<Draft>({});
+  private comparison = $derived(compareDraft(this.draft, this.snapshot?.overrides ?? {}));
+  // Retain the sent values until a verified snapshot tells us whether the write committed.
+  private sent: Changes = {};
+  private running = false;
+  private paused = false;
+  private refreshQueued = false;
   private readonly lifetime = new AbortController();
 
   constructor(private readonly userId: number) {}
@@ -56,62 +85,131 @@ export class AccountPreferences {
     if (body?.user_id !== this.userId || typeof body.revision !== 'string' || !body.revision) {
       throw new Error('Invalid account preference snapshot');
     }
+    this.lifetime.signal.throwIfAborted();
     return { revision: body.revision, overrides: readOverrides(body.overrides) };
   }
 
-  async load() {
-    this.status = 'loading';
-    try {
-      const snapshot = await this.request();
-      if (this.lifetime.signal.aborted) return;
-      this.snapshot = snapshot;
-      this.pending = {};
-      this.status = 'ready';
-    } catch {
-      if (!this.lifetime.signal.aborted) this.status = 'load-error';
-    }
+  get conflicts() {
+    return this.comparison.conflicts;
   }
 
   read(key: PreferenceKey): PreferenceChoice {
-    const value = Object.hasOwn(this.pending, key)
-      ? this.pending[key]
-      : this.snapshot?.overrides[key];
+    const edit = this.draft[key];
+    const value = edit ? edit.value : this.snapshot?.overrides[key];
     return { value: value ?? undefined, temporary: false };
   }
 
-  write(key: PreferenceKey, value: PreferenceValue | null) {
-    if (this.status !== 'ready' && this.status !== 'saving') return;
-    this.pending = { ...this.pending, [key]: value };
-    if (this.status === 'ready') void this.save();
+  write(key: PreferenceKey, value: Value) {
+    if (!this.snapshot || this.paused || (this.status !== 'ready' && this.status !== 'saving'))
+      return;
+    const previous = this.draft[key];
+    const original = previous ? previous.original : (this.snapshot.overrides[key] ?? null);
+    this.draft = { ...this.draft, [key]: { original, value } };
+    if (!this.running) void this.sync(false);
   }
 
-  private async save() {
-    if (!this.snapshot || this.lifetime.signal.aborted) return;
-    const sent = this.pending;
+  resolve(key: PreferenceKey, keepLocal: boolean) {
+    const conflict = this.conflicts.find((field) => field.key === key);
+    if (!conflict || this.running || this.paused) return;
+    const remaining = { ...this.draft };
+    if (keepLocal) remaining[key] = { original: conflict.saved, value: conflict.local };
+    else delete remaining[key];
+    this.draft = remaining;
+    void this.sync(this.status === 'save-error');
+  }
+
+  private accept(snapshot: Snapshot) {
+    const remaining = { ...this.draft };
+    for (const key of preferenceKeys) {
+      const edit = remaining[key];
+      if (!edit) continue;
+      const saved = snapshot.overrides[key] ?? null;
+      if (saved === edit.value) delete remaining[key];
+      // A later edit made during this write starts from the value that was actually saved.
+      else if (saved === this.sent[key]) remaining[key] = { ...edit, original: saved };
+    }
+    this.sent = {};
+    this.snapshot = snapshot;
+    this.draft = remaining;
+  }
+
+  private async saveBatch(revision: string, changes: Changes) {
     this.status = 'saving';
+    this.sent = changes;
+    let stale = false;
     try {
-      const snapshot = await this.request({ revision: this.snapshot.revision, changes: sent });
-      if (this.lifetime.signal.aborted) return;
-      this.snapshot = snapshot;
-      const remaining = { ...this.pending };
-      for (const key of Object.keys(sent) as PreferenceKey[]) {
-        if (remaining[key] === sent[key]) delete remaining[key];
+      const saved = await this.request({ revision, changes });
+      if (confirms(saved, changes)) {
+        this.accept(saved);
+        return 'confirmed';
       }
-      this.pending = remaining;
-      this.status = 'ready';
-      if (Object.keys(remaining).length) void this.save();
     } catch (error) {
-      if (this.lifetime.signal.aborted) return;
-      this.status = error instanceof Error && error.cause === 409 ? 'conflict' : 'save-error';
+      stale = error instanceof Error && error.cause === 409;
+      if (stale) this.sent = {};
+    }
+    // A queued session check owns the next read. Otherwise verify the write against the account now.
+    if (this.paused || this.refreshQueued) return 'unconfirmed';
+    const latest = await this.request();
+    this.accept(latest);
+    if (confirms(latest, changes)) return 'confirmed';
+    return stale ? 'stale' : 'unconfirmed';
+  }
+
+  private async saveChanges() {
+    let rebased = false;
+    while (!this.paused && !this.refreshQueued && this.snapshot) {
+      const changes = this.comparison.changes;
+      if (!Object.keys(changes).length) return;
+      const result = await this.saveBatch(this.snapshot.revision, changes);
+      if (result === 'confirmed') continue;
+      // Reapply independent edits once. A continuously changing account can be retried by the user.
+      if (result !== 'stale' || rebased) return;
+      rebased = true;
     }
   }
 
+  private async sync(readFirst: boolean) {
+    if (this.lifetime.signal.aborted || this.paused) return;
+    if (this.running) {
+      this.refreshQueued ||= readFirst;
+      return;
+    }
+    this.running = true;
+    try {
+      if (readFirst) {
+        this.status = 'loading';
+        this.accept(await this.request());
+      }
+      await this.saveChanges();
+      if (Object.keys(this.comparison.changes).length) this.status = 'save-error';
+      else this.status = this.conflicts.length ? 'conflict' : 'ready';
+    } catch {
+      if (!this.lifetime.signal.aborted)
+        this.status = Object.keys(this.draft).length ? 'save-error' : 'load-error';
+    } finally {
+      this.running = false;
+      if (this.refreshQueued) {
+        this.refreshQueued = false;
+        void this.sync(true);
+      }
+    }
+  }
+
+  pause() {
+    this.paused = true;
+  }
+
+  load() {
+    this.paused = false;
+    return this.sync(true);
+  }
+
   retry() {
-    if (this.status === 'save-error') void this.save();
-    else if (this.status === 'load-error' || this.status === 'conflict') void this.load();
+    if (this.status === 'load-error' || this.status === 'save-error') void this.sync(true);
   }
 
   close() {
+    this.paused = true;
     this.lifetime.abort();
   }
 }

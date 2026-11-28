@@ -818,6 +818,8 @@ Open **My preferences** from the navigation menu to change your theme and search
 
 Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
 
+Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
+
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**
 for the complete draft. **Discard changes** abandons unsaved edits. Validation errors appear beside
 fields and keep the draft available to correct.

@@ -82,31 +82,32 @@ export function resetConfig(): void {
   _configRequest = null;
 }
 
-export async function fetchConfig(): Promise<AppConfig> {
-  if (_config) return _config;
-  if (_configRequest) return _configRequest;
+export async function fetchConfig({ fresh = false } = {}): Promise<AppConfig> {
+  if (!fresh && _configRequest) return _configRequest;
+  if (!fresh && _config) return _config;
 
-  const request = (async () => {
-    clearLegacyAccessToken();
-    const res = await fetch(apiPath('/config'), { credentials: 'include' });
-    if (res.status === 403) {
+  clearLegacyAccessToken();
+  const request: Promise<AppConfig> = fetch(apiPath('/config'), {
+    credentials: 'include',
+    cache: fresh ? 'no-store' : 'default',
+  }).then(async (res) => {
+    if (res.status === 403 && _configRequest === request) {
       redirectToAuth();
       throw new Error('Authentication required');
     }
     if (!res.ok) throw new Error('Failed to load configuration', { cause: res.status });
-    const tok = res.headers.get('X-CSRF-Token');
-    if (tok) _csrf = tok;
-    return (await res.json()) as AppConfig;
-  })();
-  _configRequest = request;
-
-  try {
-    const config = await request;
+    const config = (await res.json()) as AppConfig;
     if (_configRequest === request) {
+      const tok = res.headers.get('X-CSRF-Token');
+      if (tok) _csrf = tok;
       _config = config;
       publicConfig.set(config);
     }
     return config;
+  });
+  _configRequest = request;
+  try {
+    return await request;
   } finally {
     if (_configRequest === request) _configRequest = null;
   }
