@@ -35,7 +35,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'string',
       defaultValue: 'automatic',
       scopes: ['server'],
-      description: 'Default web UI color scheme. Supported values are automatic, dark, and light. Visitors can override this default from the appearance menu.',
+      description: 'Default web UI color scheme. Supported values are automatic, dark, and light. Choose a personal theme in My preferences or under Appearance in the navigation menu.',
     },
     {
       name: 'snippet_length',
@@ -814,7 +814,9 @@ nogon listen --config /path/to/my/config.yml
 
 ## Settings in the Web Interface
 
-Open **My preferences** from the navigation menu to change how search works for you. **Show suggestions** is also available under **Actions** in search results. Changes in either place take effect immediately. Select **Use default** to follow the instance setting again.
+Open **My preferences** from the navigation menu to change your theme and search suggestions. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
+
+Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**
 for the complete draft. **Discard changes** abandons unsaved edits. Validation errors appear beside

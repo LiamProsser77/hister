@@ -2,12 +2,20 @@
 
 import { onMount } from 'svelte';
 import {
+  isPreferenceValue,
   preferenceFields,
   preferenceKeys,
   type PreferenceChoice,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
+
+function decodeBrowserValue(key: PreferenceKey, raw: string | null) {
+  if (preferenceFields[key].kind === 'boolean') {
+    return raw === 'true' || raw === 'false' ? raw === 'true' : undefined;
+  }
+  return isPreferenceValue(key, raw) ? raw : undefined;
+}
 
 export class BrowserPreferences {
   readonly status = 'ready';
@@ -33,11 +41,12 @@ export class BrowserPreferences {
   }
 
   write(key: PreferenceKey, value: PreferenceValue | null) {
-    const { browserKey } = preferenceFields[key];
+    const field = preferenceFields[key];
+    const stored = value ?? ('resetMarker' in field ? field.resetMarker : null);
     let temporary: boolean;
     try {
-      if (value === null) localStorage.removeItem(browserKey);
-      else localStorage.setItem(browserKey, String(value));
+      if (stored === null) localStorage.removeItem(field.browserKey);
+      else localStorage.setItem(field.browserKey, String(stored));
       temporary = !(localStorage instanceof Storage);
     } catch {
       temporary = true;
@@ -48,9 +57,18 @@ export class BrowserPreferences {
   private refresh(key: PreferenceKey) {
     if (this.choices[key]?.temporary) return;
     try {
-      const raw = localStorage.getItem(preferenceFields[key].browserKey);
-      const value = raw === 'true' || raw === 'false' ? raw === 'true' : undefined;
-      this.choices[key] = { value, temporary: !(localStorage instanceof Storage) };
+      const field = preferenceFields[key];
+      const raw = localStorage.getItem(field.browserKey);
+      const legacy =
+        raw === null && 'legacyValue' in field ? field.legacyValue(localStorage) : undefined;
+      if (legacy !== undefined) {
+        this.write(key, legacy);
+        return;
+      }
+      this.choices[key] = {
+        value: decodeBrowserValue(key, raw),
+        temporary: !(localStorage instanceof Storage),
+      };
     } catch {
       this.choices[key] = { temporary: true };
     }

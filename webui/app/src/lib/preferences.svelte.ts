@@ -6,6 +6,7 @@ import { AccountPreferences } from './account-preferences.svelte.js';
 import { BrowserPreferences } from './browser-preferences.svelte.js';
 import {
   preferenceFields,
+  isPreferenceValue,
   preferenceKeys,
   type PreferenceKey,
   type PreferenceValue,
@@ -38,16 +39,29 @@ class Preferences {
     return preferenceKeys.every((key) => this.browser.read(key)?.temporary) ? 'tab' : 'browser';
   }
 
-  read(key: PreferenceKey) {
-    const field = preferenceFields[key];
+  get status() {
+    return this.storage?.status ?? 'loading';
+  }
+
+  get editable() {
+    return this.status === 'ready' || this.status === 'saving';
+  }
+
+  get temporary() {
+    return (
+      this.storage === this.browser &&
+      preferenceKeys.some((key) => this.browser.read(key)?.temporary)
+    );
+  }
+
+  read<K extends PreferenceKey>(key: K) {
     const choice = this.storage?.read(key);
-    const defaultValue = this.config()?.[field.instanceDefault] ?? field.fallback;
+    const defaultValue = preferenceFields[key].defaultValue(this.config()) as PreferenceValue<K>;
+    const value = isPreferenceValue(key, choice?.value) ? choice.value : undefined;
     return {
-      value: choice?.value ?? defaultValue,
+      value: value ?? defaultValue,
       defaultValue,
-      overridden: choice?.value !== undefined,
-      temporary: choice?.temporary ?? false,
-      status: this.storage?.status ?? 'loading',
+      overridden: value !== undefined,
     } as const;
   }
 
@@ -59,6 +73,11 @@ class Preferences {
     this.storage?.write(key, null);
   }
 
+  select<K extends PreferenceKey>(key: K, value: string) {
+    if (value === '') this.reset(key);
+    else if (isPreferenceValue(key, value)) this.set(key, value);
+  }
+
   retry() {
     this.account?.retry();
   }
@@ -68,5 +87,7 @@ const [getPreferences, setPreferences] = createContext<Preferences>();
 export { getPreferences };
 
 export function providePreferences(config: () => AppConfig | null) {
-  setPreferences(new Preferences(config));
+  const preferences = new Preferences(config);
+  setPreferences(preferences);
+  return preferences;
 }

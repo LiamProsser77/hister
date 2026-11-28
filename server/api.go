@@ -40,6 +40,7 @@ type JSONSchemaField struct {
 	Type        string             `json:"type"`
 	Required    bool               `json:"required"`
 	Description string             `json:"description"`
+	Enum        []string           `json:"enum,omitempty"`
 	Fields      []*JSONSchemaField `json:"fields,omitempty"`
 }
 

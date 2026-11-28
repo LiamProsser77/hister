@@ -10,7 +10,7 @@
       // When the browser denies access, keep their state in this document only.
       for (const name of ['localStorage', 'sessionStorage']) {
         try {
-          window[name].key(0);
+          window[name].getItem('hister-theme-preference');
         } catch {
           const items = new Map();
           Object.defineProperty(window, name, {
@@ -32,7 +32,10 @@
           });
         }
       }
-      const mode = localStorage.getItem('mode-watcher-mode');
+      // Paint the guest choice until the app knows the active account and instance defaults.
+      const mode =
+        localStorage.getItem('hister-theme-preference') ??
+        localStorage.getItem('mode-watcher-mode');
       const dark =
         mode === 'dark' ||
         (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);

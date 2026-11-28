@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,9 +21,24 @@ import (
 // These definitions supply both the PATCH schema and its allowlist.
 var preferenceFields = []*JSONSchemaField{
 	{Name: "showSuggestions", Type: "boolean", Description: "Show suggestions while typing a search."},
+	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 
 type preferenceChanges map[string]json.RawMessage
+
+func validPreferenceValue(field *JSONSchemaField, raw json.RawMessage) bool {
+	if string(raw) == "null" {
+		return true
+	}
+	switch field.Type {
+	case "boolean":
+		return string(raw) == "true" || string(raw) == "false"
+	case "string":
+		var value string
+		return json.Unmarshal(raw, &value) == nil && slices.Contains(field.Enum, value)
+	}
+	return false
+}
 
 func (changes *preferenceChanges) UnmarshalJSON(data []byte) error {
 	values := make([]json.RawMessage, len(preferenceFields))
@@ -39,8 +55,7 @@ func (changes *preferenceChanges) UnmarshalJSON(data []byte) error {
 		if raw == nil {
 			continue
 		}
-		valid := string(raw) == "null" || (field.Type == "boolean" && (string(raw) == "true" || string(raw) == "false"))
-		if !valid {
+		if !validPreferenceValue(field, raw) {
 			return config.FieldError{Path: field.Name, Code: "invalid_value", Message: "Expected " + field.Type + " or null."}
 		}
 		result[field.Name] = raw

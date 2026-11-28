@@ -1,21 +1,21 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
-  import { ModeWatcher, setMode } from 'mode-watcher';
+  import { onMount, tick } from 'svelte';
+  import { systemPrefersMode } from 'mode-watcher';
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { Toaster, toast } from '@nogon/components/ui/sonner';
   import { fetchConfig, logout, resetConfig } from '#lib/api.js';
   import { publicConfig } from '#lib/stores.js';
   import { providePreferences } from '#lib/preferences.svelte.js';
   import { setFlashMessage, showFlashMessage } from '#lib/flash.js';
-  import { getStoredThemePreference } from '#lib/theme.js';
   import { resolve } from '$app/paths';
   import '../style.css';
 
   let { children } = $props();
 
   const config = $derived($publicConfig);
-  providePreferences(() => config);
-  const storedThemePreference = getStoredThemePreference();
+  const preferences = providePreferences(() => config);
+  const theme = $derived(preferences.read('theme').value);
+  const color = $derived(theme === 'system' ? (systemPrefersMode.current ?? 'light') : theme);
 
   onMount(() => {
     void showQueuedNotice();
@@ -24,10 +24,9 @@
   });
 
   $effect(() => {
-    if (config) {
-      const mode = config.colorScheme === 'automatic' ? 'system' : config.colorScheme;
-      untrack(() => setMode(getStoredThemePreference() ?? mode));
-    }
+    if (!config) return;
+    document.documentElement.classList.toggle('dark', color === 'dark');
+    document.documentElement.style.colorScheme = color;
   });
 
   async function showQueuedNotice() {
@@ -52,13 +51,7 @@
   }
 </script>
 
-{#if config}
-  <ModeWatcher
-    defaultMode={storedThemePreference ??
-      (config.colorScheme === 'automatic' ? 'system' : config.colorScheme)}
-  />
-{/if}
-<Toaster position="top-center" richColors offset="4.75rem" />
+<Toaster theme={color} position="top-center" richColors offset="4.75rem" />
 
 <div class="flex h-dvh flex-col overflow-hidden">
   <SiteHeader {config} onLogout={handleLogout} />

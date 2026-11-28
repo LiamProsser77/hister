@@ -1,30 +1,19 @@
-import { modeStorageKey, setMode } from 'mode-watcher';
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type ThemePreference = 'system' | 'light' | 'dark';
+import type { AppConfig } from './api.js';
 
-const preferenceStorageKey = 'hister-theme-preference';
+export const themeOptions = [
+  { value: 'system', label: 'Use device theme' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const;
 
-function isThemePreference(value: string | null): value is ThemePreference {
-  return value === 'system' || value === 'light' || value === 'dark';
+export function defaultTheme(config: AppConfig | null) {
+  const scheme = config?.colorScheme;
+  return scheme === 'light' || scheme === 'dark' ? scheme : 'system';
 }
 
-export function getStoredThemePreference(): ThemePreference | null {
-  const preference = localStorage.getItem(preferenceStorageKey);
-  if (isThemePreference(preference)) return preference;
-  if (preference !== null) return null;
-
-  const legacyMode = localStorage.getItem(modeStorageKey.current);
-  if (legacyMode === 'light' || legacyMode === 'dark') {
-    localStorage.setItem(preferenceStorageKey, legacyMode);
-    return legacyMode;
-  }
-
-  // Record the migration without creating an explicit visitor preference.
-  localStorage.setItem(preferenceStorageKey, '');
-  return null;
-}
-
-export function setThemePreference(preference: ThemePreference): void {
-  localStorage.setItem(preferenceStorageKey, preference);
-  setMode(preference);
+export function legacyTheme(storage: Storage) {
+  const mode = storage.getItem('mode-watcher-mode');
+  return mode === 'light' || mode === 'dark' ? mode : undefined;
 }

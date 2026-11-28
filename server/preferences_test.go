@@ -159,6 +159,7 @@ func TestPreferencePatchRequestValidation(t *testing.T) {
 		`{}`, `{"changes":{}}`, `{"revision":null,"changes":{}}`,
 		prefix + `null}`, prefix + `[]}`, prefix + `{"showSuggestions":false`,
 		prefix + `{"showSuggestions":false,"unknown":null}}`,
+		prefix + `{"showSuggestions":false,"theme":"automatic"}}`,
 		prefix + `{"showSuggestions":true,"showSuggestions":false}}`,
 		prefix + `{"showSuggestions":true},"changes":{}}`,
 		prefix + `{},"revision":"another"}`, prefix + `{},"user_id":1}`,

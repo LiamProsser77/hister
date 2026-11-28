@@ -1,43 +1,74 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AppConfig } from './api.js';
+import { defaultTheme, legacyTheme, themeOptions } from './theme.js';
 
-type BooleanConfigKey = {
-  [Key in keyof AppConfig]-?: AppConfig[Key] extends boolean | undefined ? Key : never;
-}[keyof AppConfig];
+export const preferenceGroups = [
+  { key: 'appearance', label: 'Appearance' },
+  { key: 'search', label: 'Search' },
+] as const;
+export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
 
-interface BooleanPreferenceField {
-  kind: 'boolean';
+interface Field {
   label: string;
   group: PreferenceGroupKey;
-  instanceDefault: BooleanConfigKey;
-  fallback: boolean;
   browserKey: string;
+  legacyValue?: (storage: Storage) => string | undefined;
+  resetMarker?: string;
 }
 
-export const preferenceGroups = [{ key: 'search', label: 'Search' }] as const;
-export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
+type PreferenceField = Field &
+  (
+    | { kind: 'boolean'; defaultValue: (config: AppConfig | null) => boolean }
+    | {
+        kind: 'choice';
+        options: readonly { value: string; label: string }[];
+        defaultValue: (config: AppConfig | null) => string;
+      }
+  );
 
 export const preferenceFields = {
   showSuggestions: {
     kind: 'boolean',
     label: 'Show suggestions',
     group: 'search',
-    instanceDefault: 'showSuggestions',
-    fallback: false,
+    defaultValue: (config) => config?.showSuggestions ?? false,
     browserKey: 'hister-show-suggestions',
   },
-} as const satisfies Record<string, BooleanPreferenceField>;
+  theme: {
+    kind: 'choice',
+    label: 'Theme',
+    group: 'appearance',
+    options: themeOptions,
+    defaultValue: defaultTheme,
+    browserKey: 'hister-theme-preference',
+    legacyValue: legacyTheme,
+    // An empty choice suppresses migration of the old mode watcher cache after a reset.
+    resetMarker: '',
+  },
+} as const satisfies Record<string, PreferenceField>;
 
 export type PreferenceKey = keyof typeof preferenceFields;
-type ValueByKind = { boolean: boolean };
-export type PreferenceValue<K extends PreferenceKey = PreferenceKey> =
-  ValueByKind[(typeof preferenceFields)[K]['kind']];
+export type PreferenceValue<K extends PreferenceKey = PreferenceKey> = ReturnType<
+  (typeof preferenceFields)[K]['defaultValue']
+>;
+
+export function isPreferenceValue<K extends PreferenceKey>(
+  key: K,
+  value: unknown,
+): value is PreferenceValue<K> {
+  const field = preferenceFields[key];
+  return field.kind === 'boolean'
+    ? typeof value === 'boolean'
+    : field.options.some((option) => option.value === value);
+}
 
 /** A patch may reset any known preference to its inherited value with null. */
 export function isPreferenceChange(key: string, value: unknown): value is PreferenceValue | null {
-  if (!Object.hasOwn(preferenceFields, key)) return false;
-  return value === null || typeof value === preferenceFields[key as PreferenceKey].kind;
+  return (
+    Object.hasOwn(preferenceFields, key) &&
+    (value === null || isPreferenceValue(key as PreferenceKey, value))
+  );
 }
 
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];

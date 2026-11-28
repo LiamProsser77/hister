@@ -377,3 +377,170 @@ test('visitors and shared credentials use browser storage without account reques
   }
   expect(requests).toEqual([]);
 });
+
+test('the header and My preferences distinguish the device theme from the instance default', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { colorScheme: 'dark' } });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+  const menu = page.getByRole('button', { name: 'Open navigation menu' });
+  await expect(theme).toHaveValue('');
+  await expect(theme).toHaveAccessibleDescription('Instance default (Dark)');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await menu.click();
+  await page.getByRole('menuitemradio', { name: 'Use device theme' }).click();
+  await expect(theme).toHaveValue('system');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await page.reload();
+  await expect(theme).toHaveValue('system');
+  await theme.selectOption('light');
+  await menu.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Light', exact: true })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'Use instance default' }).click();
+  await expect(theme).toHaveValue('');
+  await page.reload();
+  await expect(theme).toHaveValue('');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+});
+
+for (const legacy of ['dark', 'light']) {
+  test(`a legacy ${legacy} theme survives migration and stays reset across reload`, async ({
+    page,
+  }) => {
+    const instance = legacy === 'light' ? 'dark' : 'light';
+    await mockAPI(page, { config: { colorScheme: instance } });
+    await page.addInitScript((mode) => localStorage.setItem('mode-watcher-mode', mode), legacy);
+    await page.goto('/preferences');
+    const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+    await expect(theme).toHaveValue(legacy);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', legacy);
+    await theme.selectOption('');
+    await page.reload();
+    await expect(theme).toHaveValue('');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', instance);
+    expect(await page.evaluate(() => localStorage.getItem('hister-theme-preference'))).toBe('');
+  });
+}
+
+test('a saved browser theme paints before configuration arrives', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => {
+    localStorage.setItem('hister-theme-preference', 'dark');
+    localStorage.setItem('mode-watcher-mode', 'light');
+  });
+  await mockAPI(page);
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/config', async (route) => {
+    await release.promise;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/preferences', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  } finally {
+    release.resolve();
+  }
+});
+
+test('a named account theme stays out of browser storage and logout restores the guest theme', async ({
+  page,
+}) => {
+  const config = { ...alice, colorScheme: 'dark' };
+  await mockAPI(page, { config });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      localStorage.setItem('hister-theme-preference', 'light');
+      sessionStorage.setItem('seeded', '1');
+    }
+  });
+  let saved = 'system';
+  const patches: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      saved = patch.changes.theme;
+    }
+    return route.fulfill({
+      json: { user_id: 7, revision: String(patches.length), overrides: { theme: saved } },
+    });
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+  await expect(theme).toHaveValue('system');
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+  await expect.poll(() => patches).toEqual([{ revision: '0', changes: { theme: 'dark' } }]);
+  await page.reload();
+  await expect(theme).toHaveValue('dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  expect(await page.evaluate(() => localStorage.getItem('hister-theme-preference'))).toBe('light');
+  expect(await page.evaluate(() => localStorage.getItem('mode-watcher-mode'))).not.toBe('dark');
+  await page.route('**/api/logout', (route) => {
+    config.authenticated = false;
+    return route.fulfill({ json: {} });
+  });
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await page.getByRole('menuitem', { name: 'Logout alice' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(patches).toHaveLength(1);
+});
+
+test('the device theme and temporary changes work when storage reads are denied', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException('Storage read denied', 'SecurityError');
+    };
+  });
+  await mockAPI(page);
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+  await expect(theme).toBeEnabled();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await theme.selectOption('light');
+  await expect(page.getByText('Changes apply to this tab', { exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.reload();
+  await expect(theme).toHaveValue('');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+});
+
+test('browser theme edits update guest tabs and leave an open account theme alone', async ({
+  page,
+  context,
+}) => {
+  const guestTab = await context.newPage();
+  const accountTab = await context.newPage();
+  for (const guest of [page, guestTab]) {
+    await mockAPI(guest, { config: { colorScheme: 'light' } });
+    await guest.goto('/preferences');
+  }
+  await mockAPI(accountTab, { config: { ...alice, colorScheme: 'dark' } });
+  const writes: string[] = [];
+  await accountTab.route('**/api/preferences', (route) => {
+    if (route.request().method() !== 'GET') writes.push(route.request().method());
+    return route.fulfill({
+      json: { user_id: 7, revision: 'first', overrides: { theme: 'light' } },
+    });
+  });
+  await accountTab.goto('/preferences');
+  const theme = (tab: Page) => tab.getByRole('combobox', { name: 'Theme', exact: true });
+  await expect(theme(accountTab)).toHaveValue('light');
+  await theme(page).selectOption('dark');
+  await expect(theme(guestTab)).toHaveValue('dark');
+  await expect(guestTab.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(accountTab.locator('html')).toHaveCSS('color-scheme', 'light');
+  await theme(guestTab).selectOption('');
+  await expect(theme(page)).toHaveValue('');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(writes).toEqual([]);
+});

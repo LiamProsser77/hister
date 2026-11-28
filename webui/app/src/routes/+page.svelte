@@ -19,6 +19,7 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
+  import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
@@ -210,9 +211,7 @@
   let expandSnippets = $state(localStorage.getItem('hister-expanded-snippets') === 'true');
   const preferences = getPreferences();
   const suggestionsPreference = $derived(preferences.read('showSuggestions'));
-  const showSuggestions = $derived(
-    suggestionsPreference.status !== 'loading' && suggestionsPreference.value,
-  );
+  const showSuggestions = $derived(preferences.status !== 'loading' && suggestionsPreference.value);
 
   const previewState = new PreviewState({
     storageKey: 'hister-panel-open',
@@ -2238,6 +2237,7 @@
                   >
                     <div class="space-y-3">
                       <PreferenceGroup group="search" />
+                      <PreferenceStatus />
                       <a
                         href={resolve('/preferences')}
                         class="font-inter text-nogon-indigo inline-block text-xs font-semibold underline underline-offset-2"

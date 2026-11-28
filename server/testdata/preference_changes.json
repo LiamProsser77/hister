@@ -1,5 +1,5 @@
 {
-  "keys": ["showSuggestions"],
+  "keys": ["showSuggestions", "theme"],
   "examples": [
     { "key": "showSuggestions", "value": false, "valid": true },
     { "key": "showSuggestions", "value": true, "valid": true },
@@ -8,6 +8,14 @@
     { "key": "showSuggestions", "value": 0, "valid": false },
     { "key": "showSuggestions", "value": [], "valid": false },
     { "key": "showSuggestions", "value": {}, "valid": false },
+    { "key": "theme", "value": "system", "valid": true },
+    { "key": "theme", "value": "light", "valid": true },
+    { "key": "theme", "value": "dark", "valid": true },
+    { "key": "theme", "value": null, "valid": true },
+    { "key": "theme", "value": "", "valid": false },
+    { "key": "theme", "value": "automatic", "valid": false },
+    { "key": "theme", "value": "Dark", "valid": false },
+    { "key": "theme", "value": false, "valid": false },
     { "key": "ShowSuggestions", "value": true, "valid": false },
     { "key": "unknown", "value": null, "valid": false },
     { "key": "constructor", "value": null, "valid": false }

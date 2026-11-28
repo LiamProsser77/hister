@@ -146,6 +146,12 @@ test('suggestions still change when the browser rejects a storage write', async 
   await expect(
     page.getByText('Browser storage is unavailable. Changes apply to this tab.'),
   ).toBeVisible();
+  await page.getByRole('link', { name: 'My preferences' }).click();
+  await expect(page.getByRole('heading', { name: 'My preferences', exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Some choices apply only to this tab', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions' })).not.toBeChecked();
 });
 
 test('hidden suggestions skip facet lookups and preserve Tab result navigation', async ({

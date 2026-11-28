@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { PageHeader } from '@nogon/components';
+  import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { preferenceGroups } from '#lib/preferences.js';
   import { getPreferences } from '#lib/preferences.svelte.js';
@@ -31,11 +32,14 @@
             Saved to your account{$publicConfig?.username ? `, ${$publicConfig.username}` : ''}
           {:else if preferences.scope === 'tab'}
             Changes apply to this tab
+          {:else if preferences.temporary}
+            Some choices apply only to this tab
           {:else}
             Saved in this browser
           {/if}
         </p>
       {/if}
+      <PreferenceStatus />
     </header>
     {#each preferenceGroups as group (group.key)}
       <section
