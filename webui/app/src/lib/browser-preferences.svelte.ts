@@ -10,10 +10,15 @@ import {
   type PreferenceValue,
 } from './preferences.js';
 
+// The legacy skip flag stores the opposite of the confirmation preference.
+function browserBoolean(key: PreferenceKey, value: boolean) {
+  return 'invertedBrowserValue' in preferenceFields[key] ? !value : value;
+}
+
 function decodeBrowserValue(key: PreferenceKey, raw: string | null) {
   const kind = preferenceFields[key].kind;
   if (kind === 'boolean') {
-    return raw === 'true' || raw === 'false' ? raw === 'true' : undefined;
+    return raw === 'true' || raw === 'false' ? browserBoolean(key, raw === 'true') : undefined;
   }
   if (kind === 'number' && raw?.trim()) {
     const value = Number(raw);
@@ -51,7 +56,10 @@ export class BrowserPreferences {
     let temporary: boolean;
     try {
       if (stored === null) localStorage.removeItem(field.browserKey);
-      else localStorage.setItem(field.browserKey, String(stored));
+      else {
+        const encoded = typeof stored === 'boolean' ? browserBoolean(key, stored) : stored;
+        localStorage.setItem(field.browserKey, String(encoded));
+      }
       temporary = !(localStorage instanceof Storage);
     } catch {
       temporary = true;

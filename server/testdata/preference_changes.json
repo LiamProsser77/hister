@@ -1,6 +1,10 @@
 {
-  "keys": ["expandDocumentDetails", "expandSnippets", "highlightCode", "historyOpenedOnly", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
+  "keys": ["confirmDeleteResult", "expandDocumentDetails", "expandSnippets", "highlightCode", "historyOpenedOnly", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
   "examples": [
+    { "key": "confirmDeleteResult", "value": true, "valid": true },
+    { "key": "confirmDeleteResult", "value": false, "valid": true },
+    { "key": "confirmDeleteResult", "value": null, "valid": true },
+    { "key": "confirmDeleteResult", "value": "false", "valid": false },
     { "key": "historyOpenedOnly", "value": true, "valid": true },
     { "key": "historyOpenedOnly", "value": false, "valid": true },
     { "key": "historyOpenedOnly", "value": null, "valid": true },

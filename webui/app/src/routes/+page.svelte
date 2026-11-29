@@ -25,7 +25,7 @@
   import { createDebouncer } from '#lib/debounce.js';
   import { ResultLinks, ResultState } from '#lib/result-state.svelte.js';
   import { mergeSearchResults, removeSearchResults } from '#lib/search-results.js';
-  import { showHelp } from '#lib/stores.js';
+  import { publicConfig, showHelp } from '#lib/stores.js';
   import { hotkeyDescriptions } from '#lib/hotkeys.js';
   import type {
     SearchResults,
@@ -231,9 +231,16 @@
   );
   const isSearchLoading = $derived(searchPending && connectionState !== 'disconnected');
 
-  let showDeleteConfirm = $state(false);
-  let deleteConfirmUrl = $state('');
+  let pendingDeletion = $state<{ url: string; userId?: number }>();
+  const sameDeleteOwner = $derived(
+    $publicConfig?.canWrite && pendingDeletion?.userId === $publicConfig.userId,
+  );
+  const canRememberDeleteChoice = $derived(preferences.canEdit('confirmDeleteResult'));
   let deleteConfirmSkip = $state(false);
+
+  $effect.pre(() => {
+    if (pendingDeletion && !sameDeleteOwner) cancelDelete();
+  });
 
   let showDeleteAllConfirm = $state(false);
   let deleteError: string | null = $state(null);
@@ -864,7 +871,6 @@
   }
 
   async function deleteResult(url: string) {
-    if (!config.canWrite) return;
     const res = await apiFetch('/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -887,33 +893,34 @@
 
   function deleteSelectedResult(e?: KeyboardEvent) {
     if (e) e.preventDefault();
-    if (!config.canWrite) return;
     const links = document.querySelectorAll<HTMLAnchorElement>('[data-result] [data-result-link]');
     const link = links[highlightIdx];
     if (!link) return;
     const url = link.getAttribute('data-result-link') ?? link.getAttribute('href');
-    if (!url) return;
-    if (localStorage.getItem('hister-skip-delete-confirm') === 'true') {
-      deleteResult(url);
+    if (url) requestDelete(url);
+  }
+
+  function requestDelete(url: string) {
+    if (!$publicConfig?.canWrite) return;
+    if (canRememberDeleteChoice && !preferences.read('confirmDeleteResult').value) {
+      void deleteResult(url);
       return;
     }
-    deleteConfirmUrl = url;
+    pendingDeletion = { url, userId: $publicConfig.userId };
     deleteConfirmSkip = false;
-    showDeleteConfirm = true;
   }
 
   function confirmDelete() {
-    if (deleteConfirmSkip) {
-      localStorage.setItem('hister-skip-delete-confirm', 'true');
+    if (!pendingDeletion || !sameDeleteOwner || !preferences.scope) return;
+    if (deleteConfirmSkip && canRememberDeleteChoice) {
+      preferences.set('confirmDeleteResult', false);
     }
-    showDeleteConfirm = false;
-    deleteResult(deleteConfirmUrl);
-    deleteConfirmUrl = '';
+    void deleteResult(pendingDeletion.url);
+    cancelDelete();
   }
 
   function cancelDelete() {
-    showDeleteConfirm = false;
-    deleteConfirmUrl = '';
+    pendingDeletion = undefined;
   }
 
   async function deleteAllResults() {
@@ -1256,8 +1263,8 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || isIMEKeyboardEvent(e)) return;
-    if (showDeleteConfirm) {
-      if (e.key === 'Enter') {
+    if (pendingDeletion) {
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         confirmDelete();
       } else if (e.key === 'Escape') {
@@ -1614,7 +1621,12 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={showDeleteConfirm}>
+<Dialog.Root
+  open={!!pendingDeletion}
+  onOpenChange={(open) => {
+    if (!open) cancelDelete();
+  }}
+>
   <Dialog.Content
     escapeKeydownBehavior="ignore"
     showCloseButton={false}
@@ -1634,14 +1646,20 @@
       </p>
       <code
         class="font-fira bg-muted-surface text-text-brand-muted block px-2 py-1 text-xs break-all"
-        title={deleteConfirmUrl}
+        title={pendingDeletion?.url}
       >
-        {deleteConfirmUrl}
+        {pendingDeletion?.url}
       </code>
       <label class="flex cursor-pointer items-center gap-2">
-        <input type="checkbox" bind:checked={deleteConfirmSkip} class="accent-nogon-rose" />
+        <input
+          type="checkbox"
+          bind:checked={deleteConfirmSkip}
+          disabled={!canRememberDeleteChoice}
+          class="accent-nogon-rose"
+        />
         <span class="font-inter text-text-brand-secondary text-sm">Don't ask again</span>
       </label>
+      <PreferenceStatus />
     </div>
     <div class="border-border-brand-muted flex shrink-0 justify-end gap-2 border-t-[3px] px-5 py-3">
       <Button
@@ -1655,6 +1673,7 @@
       <Button
         size="sm"
         class="bg-nogon-rose text-primary-foreground hover:bg-nogon-rose/90 rounded-none border-0"
+        disabled={!preferences.scope}
         onclick={confirmDelete}
       >
         Yes, delete
@@ -2486,7 +2505,7 @@
                       onForget={() => sendQuery()}
                       onDelete={r.isPinned || !config.canWrite
                         ? undefined
-                        : () => deleteResult(r.url)}
+                        : () => requestDelete(r.url)}
                       {removeResult}
                       {removeResultsByDomain}
                     />

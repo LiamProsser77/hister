@@ -826,6 +826,8 @@ Choose **Expand document details** to see metadata when a preview opens. The det
 
 Choose **Show only opened results** in History or under **History and actions** in **My preferences**. History opens with your saved choice. The list, timeline counts, and RSS feed all follow that filter.
 
+Search asks before deleting a single result from its menu or with the keyboard shortcut. Select **Don't ask again** when confirming a deletion to skip future prompts. To bring the prompt back, turn on **Ask before deleting a single result** under **History and actions** in **My preferences**. Bulk deletions and deletions from skip rules still ask for confirmation.
+
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**

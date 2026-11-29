@@ -866,13 +866,13 @@ test('the mobile pin editor submits its query with Enter and reports server fail
 });
 
 for (const confirm of [false, true]) {
-  test(`mobile skip rules ${confirm ? 'delete matches only after confirmation' : 'keep documents when deletion is canceled'}`, async ({
+  test(`skip rules ${confirm ? 'delete matches only after confirmation' : 'keep documents when deletion is canceled'}`, async ({
     page,
     isMobile,
   }) => {
-    test.skip(!isMobile, 'Mobile editor');
     await mockAPI(page);
     const deletions: { dry_run?: boolean }[] = [];
+    await page.addInitScript(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
     let savedRules = '';
     await page.route('**/api/rules', async (route) => {
       if (route.request().method() === 'POST') savedRules = route.request().postData() ?? '';
@@ -885,8 +885,10 @@ for (const confirm of [false, true]) {
     });
     await page.goto('/?q=article');
     await openActions(page);
-    await page.getByRole('button', { name: 'Disable indexing', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: 'Disable indexing', exact: true });
+    if (isMobile) await page.getByRole('button', { name: 'Disable indexing', exact: true }).click();
+    const editor = isMobile
+      ? page.getByRole('dialog', { name: 'Disable indexing', exact: true })
+      : page.getByRole('menu');
     await editor.getByRole('checkbox', { name: 'Delete matching documents' }).check();
     await editor.getByRole('button', { name: 'This URL', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Delete matching documents?' });
@@ -1024,6 +1026,7 @@ for (const [query, deletionQuery] of [
       options: [{ value: 'date', label: 'Date', visible: true }],
     };
     await mockAPI(page, { config: { search } });
+    await page.addInitScript(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
     let documents = Array.from({ length: 6 }, (_, index) => ({
       id: `document-${index}`,
       url: `${original}/${index}`,
@@ -1091,6 +1094,172 @@ test('JSON export includes all loaded pages and drops the cursor after the last 
   expect(exported.page_key).toBeUndefined();
 });
 
+const confirmDeleteLabel = 'Ask before deleting a single result';
+
+test('a guest can restore the single result prompt and remember the choice from the dialog', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { hotkeys: { delete: 'delete_result' } } });
+  const requests: unknown[] = [];
+  await page.route('**/api/delete', async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ json: { deleted: 1 } });
+  });
+  await page.goto('/preferences');
+  await page.evaluate(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
+  await page.reload();
+  const ask = page.getByRole('checkbox', { name: confirmDeleteLabel });
+  await expect(ask).toBeEnabled();
+  await expect(ask).not.toBeChecked();
+  await page.goto('/?q=article');
+  await openActions(page);
+  await page.getByRole('button', { name: 'Delete result', exact: true }).click();
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  expect(requests).toEqual([{ query: `url:"${original}"` }]);
+
+  await page.goto('/preferences');
+  await page.getByRole('button', { name: `Use default for ${confirmDeleteLabel}` }).click();
+  await expect(ask).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem('hister-skip-delete-confirm'))).toBeNull();
+  await page.goto('/?q=article');
+  await expect(page.locator('[data-result]')).toHaveCount(1);
+  await page.keyboard.press('Delete');
+  const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
+  const remember = prompt.getByRole('checkbox', { name: "Don't ask again" });
+  await remember.check();
+  await prompt.getByRole('button', { name: 'No', exact: true }).press('Enter');
+  await expect(prompt).toHaveCount(0);
+  expect(requests).toHaveLength(1);
+  await page.keyboard.press('Delete');
+  await expect(remember).not.toBeChecked();
+  await remember.check();
+  await prompt.getByRole('button', { name: 'Yes, delete' }).click();
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-result]')).toHaveCount(1);
+  await page.keyboard.press('Delete');
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  expect(requests).toHaveLength(3);
+  await page.goto('/preferences');
+  await expect(ask).toBeEnabled();
+  await expect(ask).not.toBeChecked();
+  await ask.check();
+  expect(await page.evaluate(() => localStorage.getItem('hister-skip-delete-confirm'))).toBe(
+    'false',
+  );
+});
+
+test('the single result dialog saves to the account and settings can restore confirmation', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { authMode: 'user', userId: 7, username: 'alice' } });
+  await page.addInitScript(() => {
+    if (localStorage.getItem('hister-skip-delete-confirm') === null)
+      localStorage.setItem('hister-skip-delete-confirm', 'true');
+  });
+  const release = Promise.withResolvers<void>();
+  const patches: unknown[] = [];
+  let saved = {};
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      patches.push(changes);
+      saved = { ...saved, ...changes };
+    } else await release.promise;
+    await route.fulfill({
+      json: { user_id: 7, revision: String(patches.length), overrides: saved },
+    });
+  });
+  let deletions = 0;
+  await page.route('**/api/delete', async (route) => {
+    deletions++;
+    await route.fulfill({ json: { deleted: 1 } });
+  });
+  const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
+  const remember = prompt.getByRole('checkbox', { name: "Don't ask again" });
+  async function chooseDelete() {
+    await openActions(page);
+    await page.getByRole('button', { name: 'Delete result', exact: true }).click();
+  }
+  await page.goto('/?q=article');
+  try {
+    await chooseDelete();
+    await expect(remember).toBeDisabled();
+    expect(deletions).toBe(0);
+  } finally {
+    release.resolve();
+  }
+  await remember.check();
+  await prompt.getByRole('button', { name: 'Yes, delete' }).click();
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  await expect.poll(() => patches).toEqual([{ confirmDeleteResult: false }]);
+  await page.goto('/preferences');
+  const ask = page.getByRole('checkbox', { name: confirmDeleteLabel });
+  await expect(ask).toBeEnabled();
+  await expect(ask).not.toBeChecked();
+  await page.goto('/?q=article');
+  await chooseDelete();
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  expect(deletions).toBe(2);
+  await page.goto('/preferences');
+  await ask.check();
+  await expect
+    .poll(() => patches)
+    .toEqual([{ confirmDeleteResult: false }, { confirmDeleteResult: true }]);
+  await page.goto('/?q=article');
+  await chooseDelete();
+  await expect(prompt).toBeVisible();
+  expect(deletions).toBe(2);
+  expect(await page.evaluate(() => localStorage.getItem('hister-skip-delete-confirm'))).toBe(
+    'true',
+  );
+});
+
+test('an open single result confirmation is dismissed when the account changes', async ({
+  page,
+}) => {
+  const config = { authMode: 'user', userId: 7, username: 'alice' };
+  await mockAPI(page, { config });
+  const writes: string[] = [];
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') writes.push('preferences');
+    await route.fulfill({ json: { user_id: config.userId, revision: '0', overrides: {} } });
+  });
+  await page.route('**/api/delete', async (route) => {
+    writes.push('delete');
+    await route.fulfill({ json: { deleted: 1 } });
+  });
+  await page.goto('/?q=article');
+  await openActions(page);
+  const resume = Promise.withResolvers<void>();
+  await page.route(
+    '**/api/config',
+    async (route) => {
+      await resume.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const checking = page.waitForRequest('**/api/config');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checking;
+  const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
+  try {
+    await page.getByRole('button', { name: 'Delete result', exact: true }).click();
+    await expect(prompt.getByRole('button', { name: 'Yes, delete' })).toBeDisabled();
+    await expect(prompt.getByRole('status')).toHaveText('Loading preferences…');
+  } finally {
+    resume.resolve();
+  }
+  await prompt.getByRole('checkbox', { name: "Don't ask again" }).check();
+  Object.assign(config, { userId: 8, username: 'bob' });
+  const nextAccount = page.waitForResponse('**/api/preferences');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await nextAccount;
+  await expect(prompt).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test('the delete action removes the selected result even when a page arrives late', async ({
   page,
   isMobile,
@@ -1115,9 +1284,19 @@ test('the delete action removes the selected result even when a page arrives lat
   await page.goto('/?q=article');
   await expect.poll(() => !!sendLatePage).toBe(true);
   await openActions(page);
-  const actions = page.getByRole(isMobile ? 'dialog' : 'menu');
+  const actions = isMobile
+    ? page.getByRole('dialog', { name: 'Result actions', exact: true })
+    : page.getByRole('menu');
   await actions.getByRole('button', { name: 'Delete result', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Delete result', exact: true });
+  await expect(confirmation).toContainText(original);
   await expect(actions).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await confirmation.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.locator('[data-result]')).toHaveCount(1);
+  await openActions(page);
+  await actions.getByRole('button', { name: 'Delete result', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Yes, delete', exact: true }).click();
   await expect(page.locator('[data-result]')).toHaveCount(0);
   sendLatePage!();
   await page.getByRole('button', { name: 'Actions', exact: true }).click();

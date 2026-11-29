@@ -41,7 +41,11 @@ interface Field {
 
 type PreferenceField = Field &
   (
-    | { kind: 'boolean'; defaultValue: (config: AppConfig | null) => boolean }
+    | {
+        kind: 'boolean';
+        defaultValue: (config: AppConfig | null) => boolean;
+        invertedBrowserValue?: true;
+      }
     | {
         kind: 'number';
         min: number;
@@ -168,6 +172,14 @@ export const preferenceFields = {
     },
     defaultValue: () => false,
     browserKey: 'historyOpenedOnly',
+  },
+  confirmDeleteResult: {
+    kind: 'boolean',
+    label: 'Ask before deleting a single result',
+    group: 'history',
+    defaultValue: () => true,
+    browserKey: 'hister-skip-delete-confirm',
+    invertedBrowserValue: true,
   },
   theme: {
     kind: 'choice',
