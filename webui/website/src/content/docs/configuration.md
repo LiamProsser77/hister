@@ -820,6 +820,8 @@ When signed in, choose **Copy preferences from this browser** to bring browser c
 
 Choose **Export preferences** to download `nogon-preferences.json` with the choices you set in this browser or your signed in account. Settings that follow the instance default are omitted. Account export becomes available once your changes are saved. If **Older browser choices for export** appears, select any of those values you want to include before downloading.
 
+To use an export in another browser or account, open **My preferences** there and choose **Import preferences**. The preview shows where the choices will be saved. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Settings missing from the file keep their current behavior. If browser storage is full, the preview shows which choices apply only to this tab. Free up space and choose **Retry saving** to keep them after reload.
+
 Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
 
 **Open results in a new tab** applies to result titles and the open result shortcut in both Search and History. To open just one result in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.

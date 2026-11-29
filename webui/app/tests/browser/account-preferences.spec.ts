@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type FileChooser, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { mockAPI } from './fixtures';
 
@@ -27,6 +27,254 @@ async function exportedPreferences(page: Page) {
   expect(file.suggestedFilename()).toBe('nogon-preferences.json');
   return JSON.parse(await readFile(await file.path(), 'utf8'));
 }
+
+async function choosePreferenceFile(page: Page, file: Parameters<FileChooser['setFiles']>[0]) {
+  const button = page.getByRole('button', { name: 'Import preferences', exact: true });
+  await expect(button).toBeEnabled();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+  await chooser.setFiles(file);
+}
+
+function importFile(content: string) {
+  return {
+    name: 'nogon-preferences.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(content),
+  };
+}
+
+function importChoices(overrides: Record<string, unknown>) {
+  return importFile(JSON.stringify({ format: 'nogon-preferences', version: 1, overrides }));
+}
+
+test('invalid preference imports are rejected locally before any edit and an empty export is explained', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  const patches: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: snapshot('initial', { theme: 'light' }) });
+  });
+  await page.goto('/preferences');
+  const invalid = [
+    [importFile('not json'), /JSON file/],
+    [
+      importFile('{"format":"another-tool","version":1,"overrides":{}}'),
+      /Nogon preferences export/,
+    ],
+    [
+      importFile('{"format":"nogon-preferences","version":2,"overrides":{}}'),
+      /Unsupported.*version/,
+    ],
+    [importFile('{"format":"nogon-preferences","version":1,"overrides":[]}'), /overrides object/],
+    [importChoices({ theme: 'dark', unknownSetting: true }), /Unknown preference/],
+    [importChoices({ theme: 'dark', showSuggestions: null }), /Invalid value.*Show suggestions/],
+    [importChoices({ semanticWeight: 1.1 }), /Invalid value.*Semantic weight/],
+    [importFile(' '.repeat(65537)), /64 KiB/],
+  ] as const;
+  for (const [file, message] of invalid) {
+    await choosePreferenceFile(page, file);
+    await expect(page.getByRole('alert')).toHaveText(message);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await choosePreferenceFile(page, importChoices({}));
+  await expect(page.getByText('No preferences to import.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  expect(patches).toEqual([]);
+});
+
+test('an account import reviews concurrent changes and saves the selected fields in one patch', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { canWrite: false, config });
+  const patches: unknown[] = [];
+  let saved = snapshot('initial', {});
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      saved = snapshot('imported', { ...saved.overrides, ...patch.changes });
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  await choosePreferenceFile(
+    page,
+    importChoices({ theme: 'dark', showSuggestions: false, semanticWeight: 0 }),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await expect(dialog).toContainText('alice');
+  const theme = dialog.getByRole('checkbox', { name: 'Theme' });
+  await expect(theme).toBeChecked();
+  saved = snapshot('updated', { theme: 'light' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(theme).toHaveAccessibleDescription(/Light.*Dark/);
+  await expect(theme).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  await expect
+    .poll(() => patches)
+    .toEqual([{ revision: 'updated', changes: { showSuggestions: false, semanticWeight: 0 } }]);
+  await choosePreferenceFile(page, importChoices({ theme: 'system' }));
+  await theme.check();
+  Object.assign(config, { userId: 8, username: 'bob' });
+  saved = snapshot('bob', {}, 8);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Saved to your account, bob')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(patches).toHaveLength(1);
+});
+
+test('a partial browser import reports persisted choices and retries only the remainder', async ({
+  page,
+}) => {
+  await mockAPI(page);
+  await page.goto('/preferences');
+  const attempts: string[] = [];
+  await page.exposeFunction('recordPreferenceWrite', (key: string) => attempts.push(key));
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (
+        this === localStorage &&
+        ['hister-show-suggestions', 'hister-theme-preference'].includes(key)
+      ) {
+        void (
+          window as unknown as { recordPreferenceWrite(key: string): void }
+        ).recordPreferenceWrite(key);
+        if (key === 'hister-theme-preference' && !sessionStorage.getItem('quota-available'))
+          throw new DOMException('Storage full', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    };
+  });
+  await choosePreferenceFile(page, importChoices({ showSuggestions: false, theme: 'dark' }));
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect(dialog).toContainText(/Saved in this browser.*Show suggestions/);
+  await expect(dialog).toContainText(/Only in this tab.*Theme/);
+  expect(await page.evaluate(() => localStorage.getItem('hister-theme-preference'))).toBeNull();
+  await page.evaluate(() => sessionStorage.setItem('quota-available', 'true'));
+  await dialog.getByRole('button', { name: 'Retry saving' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
+  expect(attempts.filter((key) => key === 'hister-show-suggestions')).toHaveLength(1);
+  expect(attempts.filter((key) => key === 'hister-theme-preference')).toHaveLength(2);
+});
+
+test('retrying an import requires a new selection after another tab saves the same preference', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await mockAPI(page);
+  await mockAPI(other);
+  await Promise.all([page.goto('/preferences'), other.goto('/preferences')]);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'hister-theme-preference')
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await choosePreferenceFile(page, importChoices({ theme: 'dark' }));
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect(dialog).toContainText(/Only in this tab.*Theme/);
+  await other.getByRole('combobox', { name: 'Theme' }).selectOption('light');
+  const theme = dialog.getByRole('checkbox', { name: 'Theme' });
+  await expect(theme).toHaveAccessibleDescription(/Light.*Dark/);
+  await expect(theme).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Retry saving' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+});
+
+test('an import file chosen for one account cannot open a preview in another', async ({ page }) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('current', {}, config.userId) }),
+  );
+  await page.goto('/preferences');
+  const button = page.getByRole('button', { name: 'Import preferences' });
+  await expect(button).toBeEnabled();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+  Object.assign(config, { userId: 8, username: 'bob' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Saved to your account, bob')).toBeVisible();
+  await picker.setFiles(importChoices({ theme: 'dark' }));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await choosePreferenceFile(page, importChoices({ showSuggestions: false }));
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await expect(dialog).toContainText('bob');
+  await expect(dialog.getByRole('checkbox', { name: 'Show suggestions' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Theme' })).toHaveCount(0);
+});
+
+test('a preferences download imports into a fresh browser and preserves its inherited defaults', async ({
+  page,
+  browser,
+}) => {
+  await mockAPI(page, { config: { showSuggestions: false, semanticEnabled: true } });
+  await page.goto('/preferences');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+  await page.getByRole('checkbox', { name: 'Use semantic search' }).check();
+  await page.getByRole('slider', { name: 'Semantic weight' }).press('Home');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export preferences' }).click(),
+  ]);
+  const destination = await browser.newContext({
+    baseURL: page.url(),
+    viewport: page.viewportSize(),
+  });
+  try {
+    const guest = await destination.newPage();
+    await mockAPI(guest, {
+      canWrite: false,
+      config: { canConfigure: false, showSuggestions: true, semanticEnabled: false },
+    });
+    await guest.goto('/preferences');
+    const theme = guest.getByRole('combobox', { name: 'Theme' });
+    await theme.selectOption('light');
+    const path = await download.path();
+    await choosePreferenceFile(guest, path);
+    const dialog = guest.getByRole('dialog', { name: 'Import preferences' });
+    await expect(dialog).toContainText('this browser');
+    const replacement = dialog.getByRole('checkbox', { name: 'Theme' });
+    await expect(replacement).toHaveAccessibleDescription(/Light.*Dark/);
+    await expect(replacement).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'Semantic weight' })).toBeChecked();
+    await expect(
+      dialog.getByRole('checkbox', { name: 'Use semantic search' }),
+    ).toHaveAccessibleDescription(/unavailable/i);
+    await replacement.check();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(theme).toHaveValue('light');
+    expect((await exportedPreferences(guest)).overrides).toEqual({ theme: 'light' });
+    await choosePreferenceFile(guest, path);
+    await expect(replacement).not.toBeChecked();
+    await replacement.check();
+    await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+    await expect(dialog).toHaveCount(0);
+    await guest.reload();
+    await expect(theme).toHaveValue('dark');
+    await expect(guest.getByRole('checkbox', { name: 'Show suggestions' })).toBeChecked();
+    expect(await exportedPreferences(guest)).toEqual({
+      format: 'nogon-preferences',
+      version: 1,
+      overrides: { theme: 'dark', useSemanticSearch: true, semanticWeight: 0 },
+    });
+  } finally {
+    await destination.close();
+  }
+});
 
 test('guests can export just their explicit personal preferences, including false and zero', async ({
   page,
@@ -1180,6 +1428,16 @@ test('the device theme and temporary changes work when storage reads are denied'
     format: 'nogon-preferences',
     version: 1,
     overrides: { theme: 'light' },
+  });
+  await choosePreferenceFile(page, importChoices({ showSuggestions: false }));
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await expect(dialog).toContainText('this tab');
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect(dialog).toContainText(/Only in this tab.*Show suggestions/);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  expect((await exportedPreferences(page)).overrides).toEqual({
+    theme: 'light',
+    showSuggestions: false,
   });
   await page.reload();
   await expect(theme).toHaveValue('');

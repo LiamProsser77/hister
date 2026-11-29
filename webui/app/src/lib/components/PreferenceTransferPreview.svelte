@@ -9,21 +9,22 @@
     preferenceValueLabel,
     preferenceCapability,
     type PreferenceChanges,
+    type PreferenceKey,
   } from '#lib/preferences.js';
   import PreferenceStatus from './PreferenceStatus.svelte';
 
   let {
     preview,
     title,
-    destination,
     onClose,
   }: {
     preview: PreferencePreview;
     title: string;
-    destination: string;
     onClose: () => void;
   } = $props();
   const preferences = getPreferences();
+  let saved = $state<PreferenceKey[]>([]);
+  let temporary = $state<PreferenceKey[]>([]);
   // Selection records the override reviewed by the user. A new destination value needs a fresh selection.
   let selection = $state<PreferenceChanges>(
     untrack(() =>
@@ -37,15 +38,35 @@
     preview.choices.map((choice) => {
       const current = preferences.read(choice.key);
       const override = current.overridden ? current.value : null;
+      const selectable = override !== choice.value || current.temporary;
       return {
         ...choice,
         current,
         override,
-        checked: selection[choice.key] === override && override !== choice.value,
+        selectable,
+        checked: selection[choice.key] === override && selectable,
       };
     }),
   );
   const hasSelection = $derived(rows.some((row) => row.checked));
+  const tabOnly = $derived(temporary.filter((key) => preferences.read(key).temporary));
+
+  function applySelection() {
+    const reviewed = Object.fromEntries(
+      rows.filter((row) => row.checked).map(({ key, override }) => [key, override]),
+    );
+    const result = preview.apply(reviewed);
+    if (!result) return;
+    if (!result.temporary.length) {
+      onClose();
+      return;
+    }
+    saved = [...new Set([...saved, ...result.saved])];
+    temporary = result.temporary;
+    selection = Object.fromEntries(
+      rows.filter(({ key }) => temporary.includes(key)).map(({ key, value }) => [key, value]),
+    );
+  }
 </script>
 
 <Dialog.Root
@@ -60,10 +81,25 @@
   >
     <Dialog.Header class="border-brutal-border border-b-2 px-5 py-4">
       <Dialog.Title>{title}</Dialog.Title>
-      <Dialog.Description>Choose which preferences to save to {destination}.</Dialog.Description>
+      <Dialog.Description>
+        Choose which preferences to save to {preview.destination}.
+      </Dialog.Description>
     </Dialog.Header>
     <div class="min-h-0 overflow-y-auto px-5 py-2">
       {#if ready}
+        {#if temporary.length}
+          <div role="status" class="space-y-1 py-2 text-sm">
+            {#if saved.length}<p>
+                Saved in this browser · {saved.map((key) => preferenceFields[key].label).join(', ')}
+              </p>{/if}
+            {#if tabOnly.length}<p>
+                Only in this tab · {tabOnly.map((key) => preferenceFields[key].label).join(', ')}
+              </p>{/if}
+            {#if tabOnly.length < temporary.length}<p>
+                Another tab saved a choice. Review the current value before replacing it.
+              </p>{/if}
+          </div>
+        {/if}
         {#each rows as row (row.key)}
           <div class="border-border-brand-muted border-b py-3 last:border-0">
             <label class="flex items-center gap-2 text-sm font-semibold">
@@ -71,7 +107,7 @@
                 type="checkbox"
                 class="accent-nogon-indigo size-4"
                 checked={row.checked}
-                disabled={row.override === row.value}
+                disabled={!row.selectable}
                 aria-describedby={'copy-value-' + row.key}
                 onchange={(event) => {
                   selection[row.key] = event.currentTarget.checked ? row.override : undefined;
@@ -94,14 +130,9 @@
       {/if}
     </div>
     <Dialog.Footer class="border-brutal-border border-t-2 px-5 py-3">
-      <Button variant="outline" onclick={onClose}>Cancel</Button>
-      <Button
-        disabled={!ready || !hasSelection}
-        onclick={() => {
-          if (preview.apply(selection)) onClose();
-        }}
-      >
-        Apply selected preferences
+      <Button variant="outline" onclick={onClose}>{temporary.length ? 'Done' : 'Cancel'}</Button>
+      <Button disabled={!ready || !hasSelection} onclick={applySelection}>
+        {temporary.length ? 'Retry saving' : 'Apply selected preferences'}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

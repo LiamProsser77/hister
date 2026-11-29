@@ -260,7 +260,50 @@ export interface PreferenceChoice {
 
 export type PreferenceChanges = Partial<Record<PreferenceKey, PreferenceValue | null>>;
 
-export function downloadPreferences(choices: { key: PreferenceKey; value: PreferenceValue }[]) {
+export interface PreferenceEntry {
+  key: PreferenceKey;
+  value: PreferenceValue;
+  ambiguous?: boolean;
+}
+
+const fileFormat = 'nogon-preferences';
+const fileVersion = 1;
+const maxFileKiB = 64;
+
+export function downloadPreferences(choices: PreferenceEntry[]) {
   const overrides = Object.fromEntries(choices.map(({ key, value }) => [key, value]));
-  downloadJSON({ format: 'nogon-preferences', version: 1, overrides }, 'nogon-preferences.json');
+  downloadJSON({ format: fileFormat, version: fileVersion, overrides }, 'nogon-preferences.json');
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export async function readPreferenceFile(file: File): Promise<PreferenceEntry[]> {
+  if (file.size > maxFileKiB * 1024)
+    throw new Error(`Choose a preferences file of ${maxFileKiB} KiB or less.`);
+  let data: unknown;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    throw new Error('Could not read the JSON file. Choose a file created by Export preferences.');
+  }
+  if (!isObject(data) || data.format !== fileFormat)
+    throw new Error('Choose a Nogon preferences export.');
+  if (data.version !== fileVersion)
+    throw new Error(
+      `Unsupported preferences file version. This Nogon installation reads version ${fileVersion}.`,
+    );
+  if (!isObject(data.overrides))
+    throw new Error('The file must contain a preferences overrides object.');
+  return Object.entries(data.overrides).map(([name, value]) => {
+    if (!Object.hasOwn(preferenceFields, name))
+      throw new Error(`Unknown preference “${name}”. Check the file or update Nogon.`);
+    const key = name as PreferenceKey;
+    if (!isPreferenceValue(key, value))
+      throw new Error(
+        `Invalid value for “${preferenceFields[key].label}”. Check the file and try again.`,
+      );
+    return { key, value };
+  });
 }

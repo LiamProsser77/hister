@@ -10,6 +10,7 @@ import {
   isPreferenceValue,
   preferenceKeys,
   type PreferenceChanges,
+  type PreferenceEntry,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
@@ -79,6 +80,7 @@ class Preferences {
       available: preferenceCapability(key)?.available(this.config()) ?? true,
       defaultValue,
       overridden: value !== undefined,
+      temporary: choice?.temporary === true,
     } as const;
   }
 
@@ -116,12 +118,9 @@ class Preferences {
   get browserCopyChoices() {
     const account = this.account;
     if (!account || this.status !== 'ready') return [];
-    return storedChoices(this.browser).flatMap((choice) => {
-      const current = account.read(choice.key).value;
-      return choice.value === current
-        ? []
-        : [{ ...choice, preselected: current === undefined && !choice.ambiguous }];
-    });
+    return storedChoices(this.browser).filter(
+      (choice) => choice.value !== account.read(choice.key).value,
+    );
   }
 
   get exportChoices() {
@@ -130,23 +129,53 @@ class Preferences {
   }
 
   previewBrowserCopy() {
-    const account = this.account;
     const choices = this.browserCopyChoices;
-    if (!account || !choices.length) return;
+    if (choices.length) return this.prepareTransfer()?.preview(choices);
+  }
+
+  prepareTransfer() {
+    const destination = this.storage;
+    if (!destination || this.status !== 'ready') return;
+    const isCurrent = () => (this.account ?? this.browser) === destination;
+    const username = this.config()?.username;
+    const destinationLabel = this.account
+      ? username
+        ? `your account, ${username}`
+        : 'your account'
+      : this.scope === 'tab'
+        ? 'this tab'
+        : 'this browser';
+    const apply = (entries: PreferenceEntry[], selection: PreferenceChanges) => {
+      if (this.storage !== destination || this.status !== 'ready') return;
+      const changes: PreferenceChanges = {};
+      for (const { key, value } of entries) {
+        if (selection[key] === undefined) continue;
+        // A different tab can write before its storage event reaches the preview.
+        if (destination instanceof BrowserPreferences) destination.refresh(key);
+        const current = destination.read(key);
+        if (selection[key] !== (current?.value ?? null)) return;
+        if (current?.value !== value || current.temporary) changes[key] = value;
+      }
+      if (!Object.keys(changes).length) return;
+      const temporary = destination.writeChanges(changes) ?? [];
+      return {
+        temporary,
+        saved: preferenceKeys.filter(
+          (key) => changes[key] !== undefined && !temporary.includes(key),
+        ),
+      };
+    };
     return {
-      choices,
-      isCurrent: () => this.account === account,
-      apply: (selection: PreferenceChanges) => {
-        if (this.storage !== account || this.status !== 'ready') return false;
-        const changes: PreferenceChanges = {};
-        for (const { key, value } of choices) {
-          const current = account.read(key).value ?? null;
-          if (selection[key] === current && current !== value) changes[key] = value;
-        }
-        if (!Object.keys(changes).length) return false;
-        account.writeChanges(changes);
-        return true;
-      },
+      isCurrent,
+      preview: (entries: PreferenceEntry[]): PreferencePreview => ({
+        destination: destinationLabel,
+        choices: entries.map((entry) => ({
+          ...entry,
+          preselected: destination.read(entry.key)?.value === undefined && !entry.ambiguous,
+        })),
+        isCurrent,
+        apply: (selection) => apply(entries, selection),
+      }),
     };
   }
 
@@ -194,7 +223,14 @@ class Preferences {
   }
 }
 
-export type PreferencePreview = NonNullable<ReturnType<Preferences['previewBrowserCopy']>>;
+export interface PreferencePreview {
+  destination: string;
+  choices: (PreferenceEntry & { preselected: boolean })[];
+  isCurrent(): boolean;
+  apply(
+    selection: PreferenceChanges,
+  ): { saved: PreferenceKey[]; temporary: PreferenceKey[] } | undefined;
+}
 const [getPreferences, setPreferences] = createContext<Preferences>();
 export { getPreferences };
 

@@ -10,6 +10,7 @@
     preferenceFields,
     preferenceGroups,
     preferenceValueLabel,
+    readPreferenceFile,
   } from '#lib/preferences.js';
   import { getPreferences, type PreferencePreview } from '#lib/preferences.svelte.js';
   import { publicConfig } from '#lib/stores.js';
@@ -19,9 +20,48 @@
   const olderChoices = $derived(exportChoices?.filter((choice) => choice.ambiguous) ?? []);
   let preview = $state.raw<PreferencePreview>();
   const copyLabel = 'Copy preferences from this browser';
+  const importLabel = 'Import preferences';
+  let previewTitle = $state(copyLabel);
+  let fileInput: HTMLInputElement;
+  let importRequest = $state.raw<ReturnType<typeof preferences.prepareTransfer>>();
+  let importMessage = $state('');
+  let importError = $state(false);
   $effect.pre(() => {
     if (preview && !preview.isCurrent()) preview = undefined;
+    if (importRequest && !importRequest.isCurrent()) {
+      importRequest = undefined;
+      importMessage = '';
+    }
   });
+
+  function chooseFile() {
+    importRequest = preferences.prepareTransfer();
+    importMessage = '';
+    if (importRequest) fileInput.click();
+  }
+
+  async function importFile() {
+    const request = importRequest;
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!request || !file) return;
+    try {
+      const entries = await readPreferenceFile(file);
+      if (request !== importRequest || !request.isCurrent()) return;
+      importError = false;
+      if (!entries.length) {
+        importMessage = 'No preferences to import.';
+        return;
+      }
+      previewTitle = importLabel;
+      preview = request.preview(entries);
+    } catch (error) {
+      if (request !== importRequest || !request.isCurrent()) return;
+      importError = true;
+      importMessage =
+        error instanceof Error ? error.message : 'Could not read the preferences file.';
+    }
+  }
 
   function exportPreferences(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -70,12 +110,33 @@
           <Button type="submit" variant="outline" size="sm" disabled={!exportChoices}>
             Export preferences
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={preferences.status !== 'ready'}
+            onclick={chooseFile}
+          >
+            {importLabel}
+          </Button>
+          <input
+            type="file"
+            hidden
+            accept=".json,application/json"
+            bind:this={fileInput}
+            onchange={importFile}
+          />
           {#if preferences.browserCopyChoices.length}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onclick={() => (preview = preferences.previewBrowserCopy())}
+              onclick={() => {
+                importRequest = undefined;
+                importMessage = '';
+                previewTitle = copyLabel;
+                preview = preferences.previewBrowserCopy();
+              }}
             >
               {copyLabel}
             </Button>
@@ -109,6 +170,15 @@
           </details>
         {/if}
       </form>
+      {#if importMessage}
+        <p
+          role={importError ? 'alert' : 'status'}
+          class="text-sm"
+          class:text-nogon-rose={importError}
+        >
+          {importMessage}
+        </p>
+      {/if}
     </header>
     {#each preferenceGroups as group (group.key)}
       <section
@@ -127,12 +197,5 @@
   </div>
 </div>
 {#if preview}
-  <PreferenceTransferPreview
-    {preview}
-    title={copyLabel}
-    destination={$publicConfig?.username
-      ? `your account, ${$publicConfig.username}`
-      : 'your account'}
-    onClose={() => (preview = undefined)}
-  />
+  <PreferenceTransferPreview {preview} title={previewTitle} onClose={() => (preview = undefined)} />
 {/if}

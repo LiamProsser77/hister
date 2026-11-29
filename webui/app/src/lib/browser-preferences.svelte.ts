@@ -6,6 +6,7 @@ import {
   preferenceFields,
   preferenceKeys,
   type PreferenceChoice,
+  type PreferenceChanges,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
@@ -50,6 +51,7 @@ function decodeBrowserValue(key: PreferenceKey, raw: string | null) {
 export class BrowserPreferences {
   readonly status = 'ready';
   private choices = $state<Partial<Record<PreferenceKey, PreferenceChoice>>>({});
+  private lastStored: Partial<Record<PreferenceKey, string | null>> = {};
 
   constructor() {
     onMount(() => {
@@ -74,6 +76,17 @@ export class BrowserPreferences {
     return this.choices[key];
   }
 
+  writeChanges(changes: PreferenceChanges) {
+    const temporary: PreferenceKey[] = [];
+    for (const key of preferenceKeys) {
+      const value = changes[key];
+      if (value === undefined) continue;
+      this.write(key, value);
+      if (this.choices[key]?.temporary) temporary.push(key);
+    }
+    return temporary;
+  }
+
   write(key: PreferenceKey, value: PreferenceValue | null) {
     const field = preferenceFields[key];
     const stored = value ?? ('resetMarker' in field ? field.resetMarker : null);
@@ -82,6 +95,7 @@ export class BrowserPreferences {
       const encoded = typeof stored === 'boolean' ? browserBoolean(key, stored) : stored;
       const raw = encoded === null ? null : String(encoded);
       writeStorageValue(field.browserKey, raw);
+      this.lastStored[key] = raw;
       temporary = !(localStorage instanceof Storage);
       const marker = explicitChoiceKey(key);
       if (marker) writeStorageValue(marker, raw);
@@ -91,11 +105,13 @@ export class BrowserPreferences {
     this.choices[key] = { value: value ?? undefined, temporary };
   }
 
-  private refresh(key: PreferenceKey) {
-    if (this.choices[key]?.temporary) return;
+  refresh(key: PreferenceKey) {
     try {
       const field = preferenceFields[key];
       const raw = localStorage.getItem(field.browserKey);
+      // Keep a tab-only edit until the underlying stored choice changes.
+      if (this.choices[key]?.temporary && raw === this.lastStored[key]) return;
+      this.lastStored[key] = raw;
       const legacy =
         raw === null && 'legacyValue' in field ? field.legacyValue(localStorage) : undefined;
       if (legacy !== undefined) {
@@ -108,7 +124,7 @@ export class BrowserPreferences {
         temporary: !(localStorage instanceof Storage),
       };
     } catch {
-      this.choices[key] = { temporary: true };
+      this.choices[key] = { ...this.choices[key], temporary: true };
     }
   }
 }
