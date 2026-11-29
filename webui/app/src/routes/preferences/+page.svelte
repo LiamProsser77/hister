@@ -5,16 +5,34 @@
   import PreferenceTransferPreview from '#lib/components/PreferenceTransferPreview.svelte';
   import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
-  import { preferenceGroups } from '#lib/preferences.js';
+  import {
+    downloadPreferences,
+    preferenceFields,
+    preferenceGroups,
+    preferenceValueLabel,
+  } from '#lib/preferences.js';
   import { getPreferences, type PreferencePreview } from '#lib/preferences.svelte.js';
   import { publicConfig } from '#lib/stores.js';
 
   const preferences = getPreferences();
+  const exportChoices = $derived(preferences.exportChoices);
+  const olderChoices = $derived(exportChoices?.filter((choice) => choice.ambiguous) ?? []);
   let preview = $state.raw<PreferencePreview>();
   const copyLabel = 'Copy preferences from this browser';
   $effect.pre(() => {
     if (preview && !preview.isCurrent()) preview = undefined;
   });
+
+  function exportPreferences(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    if (!exportChoices) return;
+    const selected = new FormData(event.currentTarget);
+    downloadPreferences(
+      exportChoices.filter(
+        ({ key, value, ambiguous }) => !ambiguous || selected.get(key) === String(value),
+      ),
+    );
+  }
 </script>
 
 <svelte:head><title>My preferences | Nogon</title></svelte:head>
@@ -47,15 +65,50 @@
         </p>
       {/if}
       <PreferenceStatus />
-      {#if preferences.browserCopyChoices.length}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => (preview = preferences.previewBrowserCopy())}
-        >
-          {copyLabel}
-        </Button>
-      {/if}
+      <form onsubmit={exportPreferences} class="space-y-2">
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" variant="outline" size="sm" disabled={!exportChoices}>
+            Export preferences
+          </Button>
+          {#if preferences.browserCopyChoices.length}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onclick={() => (preview = preferences.previewBrowserCopy())}
+            >
+              {copyLabel}
+            </Button>
+          {/if}
+        </div>
+        {#if olderChoices.length}
+          <details aria-labelledby="older-export-choices" class="text-text-brand-secondary text-sm">
+            <summary id="older-export-choices" class="cursor-pointer font-semibold">
+              Older browser choices for export
+            </summary>
+            <p class="mt-2">
+              Older versions of Nogon may have saved these values automatically. Select any you want
+              to include in the file.
+            </p>
+            {#each olderChoices as choice (choice.key)}
+              {#key choice.value}
+                <label class="flex w-fit cursor-pointer items-center gap-2 py-1">
+                  <input
+                    type="checkbox"
+                    name={choice.key}
+                    value={String(choice.value)}
+                    class="accent-nogon-indigo size-4"
+                  />
+                  {preferenceFields[choice.key].label} ({preferenceValueLabel(
+                    choice.key,
+                    choice.value,
+                  )})
+                </label>
+              {/key}
+            {/each}
+          </details>
+        {/if}
+      </form>
     </header>
     {#each preferenceGroups as group (group.key)}
       <section

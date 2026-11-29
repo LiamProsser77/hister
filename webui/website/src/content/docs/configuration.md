@@ -818,6 +818,8 @@ Open **My preferences** from the navigation menu to change your theme, search su
 
 When signed in, choose **Copy preferences from this browser** to bring browser choices into your account. The button appears when the browser has a choice you can add or change. Review the values, select any account choices you want to replace, then choose **Apply selected preferences**. Older semantic search values that may have been saved automatically start unchecked. Your browser keeps its original choices.
 
+Choose **Export preferences** to download `nogon-preferences.json` with the choices you set in this browser or your signed in account. Settings that follow the instance default are omitted. Account export becomes available once your changes are saved. If **Older browser choices for export** appears, select any of those values you want to include before downloading.
+
 Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
 
 **Open results in a new tab** applies to result titles and the open result shortcut in both Search and History. To open just one result in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.

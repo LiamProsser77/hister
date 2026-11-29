@@ -14,6 +14,15 @@ import {
   type PreferenceValue,
 } from './preferences.js';
 
+function storedChoices(storage: AccountPreferences | BrowserPreferences) {
+  return preferenceKeys.flatMap((key) => {
+    const choice = storage.read(key);
+    return choice?.value === undefined
+      ? []
+      : [{ key, value: choice.value, ambiguous: choice.ambiguous }];
+  });
+}
+
 class Preferences {
   private browser = new BrowserPreferences();
   private verification = $state<'ready' | 'suspended' | 'checking' | 'error'>('ready');
@@ -107,19 +116,17 @@ class Preferences {
   get browserCopyChoices() {
     const account = this.account;
     if (!account || this.status !== 'ready') return [];
-    return preferenceKeys.flatMap((key) => {
-      const choice = this.browser.read(key);
-      const current = account.read(key).value;
-      if (choice?.value === undefined || choice.value === current) return [];
-      return [
-        {
-          key,
-          value: choice.value,
-          ambiguous: choice.ambiguous,
-          preselected: current === undefined && !choice.ambiguous,
-        },
-      ];
+    return storedChoices(this.browser).flatMap((choice) => {
+      const current = account.read(choice.key).value;
+      return choice.value === current
+        ? []
+        : [{ ...choice, preselected: current === undefined && !choice.ambiguous }];
     });
+  }
+
+  get exportChoices() {
+    const storage = this.storage;
+    if (storage && this.status === 'ready') return storedChoices(storage);
   }
 
   previewBrowserCopy() {

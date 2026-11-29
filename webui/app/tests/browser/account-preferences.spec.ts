@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { mockAPI } from './fixtures';
 
 const alice = { authMode: 'user', userId: 7, username: 'alice', authenticated: true, public: true };
@@ -18,6 +19,154 @@ async function openPreferences(page: Page) {
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
   return page.getByRole('checkbox', { name: 'Show suggestions' });
 }
+
+async function exportedPreferences(page: Page) {
+  const button = page.getByRole('button', { name: 'Export preferences', exact: true });
+  await expect(button).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(file.suggestedFilename()).toBe('nogon-preferences.json');
+  return JSON.parse(await readFile(await file.path(), 'utf8'));
+}
+
+test('guests can export just their explicit personal preferences, including false and zero', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    canWrite: false,
+    config: {
+      authMode: 'user',
+      authenticated: false,
+      canConfigure: false,
+      semanticEnabled: true,
+      semanticWeight: 0.4,
+    },
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('hister-panel-width', '640');
+    localStorage.setItem('hister-code-language:doc', 'css');
+    localStorage.setItem('hister-access-token', 'example-token');
+    localStorage.setItem('last-query', 'private query');
+    localStorage.setItem('hister-code-numbers', 'invalid');
+  });
+  await page.goto('/preferences');
+  expect(await exportedPreferences(page)).toEqual({
+    format: 'nogon-preferences',
+    version: 1,
+    overrides: {},
+  });
+  const suggestions = page.getByRole('checkbox', { name: 'Show suggestions' });
+  await suggestions.check();
+  await suggestions.uncheck();
+  await page.getByRole('checkbox', { name: 'Use semantic search' }).check();
+  await page.getByRole('slider', { name: 'Semantic weight' }).press('Home');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+  await page.reload();
+  expect(await exportedPreferences(page)).toEqual({
+    format: 'nogon-preferences',
+    version: 1,
+    overrides: {
+      theme: 'dark',
+      showSuggestions: false,
+      useSemanticSearch: true,
+      semanticWeight: 0,
+    },
+  });
+});
+
+test('guests can include individual older semantic choices in an export without changing them', async ({
+  page,
+}) => {
+  await mockAPI(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('hister-semantic-on', 'false');
+    localStorage.setItem('hister-semantic-weight', '0');
+    localStorage.setItem('hister-semantic-threshold', '0');
+    localStorage.setItem('hister-skip-delete-confirm', 'true');
+  });
+  await page.goto('/preferences');
+  const file = {
+    format: 'nogon-preferences',
+    version: 1,
+    overrides: { confirmDeleteResult: false },
+  };
+  expect(await exportedPreferences(page)).toEqual(file);
+  await page
+    .getByText('Older browser choices for export', { exact: true })
+    .click({ timeout: 5000 });
+  const options = page.getByRole('group', { name: 'Older browser choices for export' });
+  await expect(options.getByRole('checkbox')).toHaveCount(2);
+  const weight = options.getByRole('checkbox', { name: /Semantic weight/ });
+  await expect(weight).not.toBeChecked();
+  await expect(options.getByRole('checkbox', { name: /Use semantic search/ })).not.toBeChecked();
+  await weight.check();
+  expect(await exportedPreferences(page)).toEqual({
+    ...file,
+    overrides: { ...file.overrides, semanticWeight: 0 },
+  });
+  await page.reload();
+  expect(await exportedPreferences(page)).toEqual(file);
+});
+
+test('account exports use confirmed account overrides and wait for failed saves to recover', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  await page.addInitScript(() => localStorage.setItem('hister-expanded-snippets', 'true'));
+  const initialRead = Promise.withResolvers<void>();
+  const firstSave = Promise.withResolvers<void>();
+  let attempts = 0;
+  let saved = {
+    showSuggestions: false,
+    semanticWeight: 0,
+    theme: 'light',
+    unknownSetting: 'private',
+  };
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      if (++attempts === 1) {
+        await firstSave.promise;
+        return route.fulfill({ status: 503 });
+      }
+      saved = { ...saved, ...route.request().postDataJSON().changes };
+    } else await initialRead.promise;
+    return route.fulfill({ json: { user_id: 7, revision: String(attempts), overrides: saved } });
+  });
+  const button = page.getByRole('button', { name: 'Export preferences', exact: true });
+  await page.goto('/preferences');
+  try {
+    await expect(page.getByText('Loading preferences…')).toBeVisible();
+    await expect(button).toBeDisabled();
+  } finally {
+    initialRead.resolve();
+  }
+  const file = {
+    format: 'nogon-preferences',
+    version: 1,
+    overrides: { showSuggestions: false, semanticWeight: 0, theme: 'light' },
+  };
+  expect(await exportedPreferences(page)).toEqual(file);
+  try {
+    await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+    await expect(page.getByText('Saving preferences…')).toBeVisible();
+    await expect(button).toBeDisabled();
+  } finally {
+    firstSave.resolve();
+  }
+  const retry = page.getByRole('button', { name: 'Retry save' });
+  await expect(retry).toBeVisible();
+  await expect(button).toBeDisabled();
+  await retry.click();
+  expect(await exportedPreferences(page)).toEqual({
+    ...file,
+    overrides: { ...file.overrides, theme: 'dark' },
+  });
+  config.authenticated = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Saved in this browser', { exact: true })).toBeVisible();
+  expect(await exportedPreferences(page)).toEqual({ ...file, overrides: { expandSnippets: true } });
+  expect(attempts).toBe(2);
+});
 
 test('copying browser preferences previews selected changes and saves one account patch', async ({
   page,
@@ -1027,6 +1176,11 @@ test('the device theme and temporary changes work when storage reads are denied'
   await theme.selectOption('light');
   await expect(page.getByText('Changes apply to this tab', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  expect(await exportedPreferences(page)).toEqual({
+    format: 'nogon-preferences',
+    version: 1,
+    overrides: { theme: 'light' },
+  });
   await page.reload();
   await expect(theme).toHaveValue('');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');

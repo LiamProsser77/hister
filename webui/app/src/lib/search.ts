@@ -140,9 +140,12 @@ function downloadFile(content: string, filename: string, mimeType: string): void
   URL.revokeObjectURL(a.href);
 }
 
+export function downloadJSON(value: unknown, filename: string): void {
+  downloadFile(JSON.stringify(value, null, 2), filename, 'application/json');
+}
+
 export function exportJSON(results: SearchResults): void {
-  if (!results) return;
-  downloadFile(JSON.stringify(results, null, 2), 'results.json', 'application/json');
+  if (results) downloadJSON(results, 'results.json');
 }
 
 export function exportCSV(results: SearchResults, query: string): void {

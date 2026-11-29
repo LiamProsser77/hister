@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AppConfig } from './api.js';
+import { downloadJSON } from './search.js';
 import { defaultTheme, legacyTheme, themeOptions } from './theme.js';
 
 export const preferenceGroups = [
@@ -258,3 +259,8 @@ export interface PreferenceChoice {
 }
 
 export type PreferenceChanges = Partial<Record<PreferenceKey, PreferenceValue | null>>;
+
+export function downloadPreferences(choices: { key: PreferenceKey; value: PreferenceValue }[]) {
+  const overrides = Object.fromEntries(choices.map(({ key, value }) => [key, value]));
+  downloadJSON({ format: 'nogon-preferences', version: 1, overrides }, 'nogon-preferences.json');
+}
