@@ -1,6 +1,11 @@
 {
-  "keys": ["showSuggestions", "theme"],
+  "keys": ["expandSnippets", "showSuggestions", "theme"],
   "examples": [
+    { "key": "expandSnippets", "value": true, "valid": true },
+    { "key": "expandSnippets", "value": false, "valid": true },
+    { "key": "expandSnippets", "value": null, "valid": true },
+    { "key": "expandSnippets", "value": "true", "valid": false },
+    { "key": "expandSnippets", "value": 1, "valid": false },
     { "key": "showSuggestions", "value": false, "valid": true },
     { "key": "showSuggestions", "value": true, "valid": true },
     { "key": "showSuggestions", "value": null, "valid": true },

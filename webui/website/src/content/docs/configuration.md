@@ -814,7 +814,7 @@ nogon listen --config /path/to/my/config.yml
 
 ## Settings in the Web Interface
 
-Open **My preferences** from the navigation menu to change your theme and search suggestions. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
+Open **My preferences** from the navigation menu to change your theme, search suggestions, and snippet display. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
 
 Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
 
@@ -1531,7 +1531,7 @@ app:
 
 The default is 300 characters. The value must be a positive integer. Highlighting and ellipses do not count toward this limit. Short documents and semantic chunks can return less text. Larger values increase the amount of data returned by each search.
 
-The web app shows up to three lines of each snippet. Select **Show more** to expand a clipped snippet or **Show less** to collapse it. To expand snippets by default, enable **Always expand snippets** in **Actions**. This preference is remembered in your browser.
+The web app shows up to three lines of each snippet by default. To start with snippets expanded, turn on **Always expand snippets** in the search **Actions** menu or in **My preferences**. Changing this preference updates all current results. Use **Show more** or **Show less** to change a single result.
 
 You can also set `NOGON__APP__SNIPPET_LENGTH=800`. Web changes apply immediately; reload or restart
 after editing the file, and restart after changing the service's environment. Existing documents

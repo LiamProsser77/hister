@@ -1,11 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import type { PreferenceValue } from '../../src/lib/preferences';
 import { mockAPI, original } from './fixtures';
 
 const context = 'Surrounding search result context. '.repeat(25);
 const longText = `<mark>needle</mark> ${context} End of the excerpt.`;
 
-async function mockSnippets(page: Page, texts: string[]) {
+async function mockSnippets(page: Page, texts: string[], config?: Record<string, unknown>) {
+  await mockAPI(page, { canWrite: false, config });
   await page.routeWebSocket('**/search', (socket) => {
     socket.onMessage(() =>
       socket.send(
@@ -37,10 +39,6 @@ async function expectClipped(snippet: Locator, clipped: boolean) {
     ).toBeCloseTo(3, 1);
   }
 }
-
-test.beforeEach(async ({ page }) => {
-  await mockAPI(page, { canWrite: false });
-});
 
 test('long snippets expand individually with keyboard access and preserve their highlights', async ({
   page,
@@ -106,6 +104,108 @@ test('the expanded snippet preference persists and can return to compact snippet
   await page.reload();
   await expect(snippets).toHaveCount(2);
   for (const snippet of await snippets.all()) await expectClipped(snippet, true);
+});
+
+test('changing the browser snippet default in My preferences clears individual choices in open search results', async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('hister-expanded-snippets', 'true'));
+  await mockSnippets(page, [longText, longText]);
+  await page.goto('/?q=needle');
+  const rows = page.locator('[data-result]');
+  const first = rows.first().locator('.result-snippet');
+  const second = rows.nth(1).locator('.result-snippet');
+  await expectClipped(first, false);
+  await rows.first().getByRole('button', { name: 'Show less' }).click();
+  await expectClipped(first, true);
+  await expectClipped(second, false);
+
+  const settings = await context.newPage();
+  await mockAPI(settings, { canWrite: false });
+  await settings.goto('/preferences');
+  const control = { name: 'Always expand snippets', exact: true };
+  const preference = settings.getByRole('checkbox', control);
+  await expect(preference).toBeChecked();
+  await settings.getByRole('button', { name: 'Use default for Always expand snippets' }).click();
+  await expectClipped(second, true);
+  await preference.check();
+  await expectClipped(first, false);
+  await expectClipped(second, false);
+
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('checkbox', control).uncheck();
+  await expect(preference).not.toBeChecked();
+  await expect(preference).toHaveAccessibleDescription('Your choice. Instance default (off)');
+});
+
+test('account snippet defaults persist while individual choices survive a refresh without saving', async ({
+  page,
+}) => {
+  await mockSnippets(page, [longText, longText], {
+    authMode: 'user',
+    authenticated: true,
+    userId: 7,
+    username: 'alice',
+  });
+  const patches: unknown[] = [];
+  let overrides: { expandSnippets?: PreferenceValue<'expandSnippets'> } = { expandSnippets: true };
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      overrides = patch.changes.expandSnippets === null ? {} : patch.changes;
+    }
+    return route.fulfill({ json: { user_id: 7, revision: String(patches.length), overrides } });
+  });
+  await page.goto('/?q=needle');
+  const rows = page.locator('[data-result]');
+  const first = rows.first().locator('.result-snippet');
+  const second = rows.nth(1).locator('.result-snippet');
+  await rows.first().getByRole('button', { name: 'Show less' }).click();
+  await expectClipped(first, true);
+  await expectClipped(second, false);
+
+  const resume = Promise.withResolvers<void>();
+  await page.route(
+    '**/api/config',
+    async (route) => {
+      await resume.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const configRequest = page.waitForRequest('**/api/config');
+  const refreshed = page.waitForResponse('**/api/preferences');
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await configRequest;
+    await expectClipped(second, false);
+  } finally {
+    resume.resolve();
+  }
+  await refreshed;
+  await expectClipped(second, false);
+  await expectClipped(first, true);
+  expect(patches).toEqual([]);
+
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  const preference = page.getByRole('checkbox', { name: 'Always expand snippets' });
+  await preference.uncheck();
+  await expect.poll(() => patches).toEqual([{ revision: '0', changes: { expandSnippets: false } }]);
+  await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+  await expect(preference).toHaveAccessibleDescription('Your choice. Instance default (off)');
+  await page.getByRole('button', { name: 'Use default for Always expand snippets' }).click();
+  await expect
+    .poll(() => patches)
+    .toEqual([
+      { revision: '0', changes: { expandSnippets: false } },
+      { revision: '1', changes: { expandSnippets: null } },
+    ]);
+  await page.reload();
+  await expect(preference).toBeEnabled();
+  await expect(preference).toHaveAccessibleDescription('Instance default (off)');
+  expect(await page.evaluate(() => localStorage.getItem('hister-expanded-snippets'))).toBeNull();
 });
 
 test('snippet controls follow available width and updated search text', async ({ page }) => {

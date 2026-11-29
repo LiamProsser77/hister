@@ -21,6 +21,7 @@ import (
 // These definitions supply both the PATCH schema and its allowlist.
 var preferenceFields = []*JSONSchemaField{
 	{Name: "showSuggestions", Type: "boolean", Description: "Show suggestions while typing a search."},
+	{Name: "expandSnippets", Type: "boolean", Description: "Expand search result snippets by default."},
 	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 

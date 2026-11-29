@@ -35,6 +35,13 @@ export const preferenceFields = {
     defaultValue: (config) => config?.showSuggestions ?? false,
     browserKey: 'hister-show-suggestions',
   },
+  expandSnippets: {
+    kind: 'boolean',
+    label: 'Always expand snippets',
+    group: 'search',
+    defaultValue: () => false,
+    browserKey: 'hister-expanded-snippets',
+  },
   theme: {
     kind: 'choice',
     label: 'Theme',
@@ -49,8 +56,11 @@ export const preferenceFields = {
 } as const satisfies Record<string, PreferenceField>;
 
 export type PreferenceKey = keyof typeof preferenceFields;
-export type PreferenceValue<K extends PreferenceKey = PreferenceKey> = ReturnType<
-  (typeof preferenceFields)[K]['defaultValue']
+type FieldValue<F extends PreferenceField> = F extends { kind: 'choice' }
+  ? F['options'][number]['value']
+  : boolean;
+export type PreferenceValue<K extends PreferenceKey = PreferenceKey> = FieldValue<
+  (typeof preferenceFields)[K]
 >;
 
 export function isPreferenceValue<K extends PreferenceKey>(

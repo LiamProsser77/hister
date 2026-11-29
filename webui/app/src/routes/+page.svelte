@@ -208,7 +208,6 @@
   let popupUrl = $state('');
   let popupHintTitle = $state('');
   let disablePreviews = $state(false);
-  let expandSnippets = $state(localStorage.getItem('hister-expanded-snippets') === 'true');
   const preferences = getPreferences();
   const suggestionsPreference = $derived(preferences.read('showSuggestions'));
   const showSuggestions = $derived(preferences.status !== 'loading' && suggestionsPreference.value);
@@ -980,11 +979,15 @@
     return resultStates.get(url)!;
   }
 
-  function setExpandSnippets(expanded: boolean) {
-    expandSnippets = expanded;
+  let appliedSnippetDefault = $state(false);
+  $effect(() => {
+    // Keep excerpts in place while a returning tab verifies the current account.
+    if (preferences.status === 'loading') return;
+    const expanded = preferences.read('expandSnippets').value;
+    if (expanded === appliedSnippetDefault) return;
+    appliedSnippetDefault = expanded;
     for (const state of resultStates.values()) state.snippetExpanded = undefined;
-    localStorage.setItem('hister-expanded-snippets', String(expanded));
-  }
+  });
 
   $effect(() => {
     querySuggestionOpen = showSuggestions;
@@ -2330,21 +2333,6 @@
                         {#if hasResults}<Separator class="bg-border-brand-muted" />{/if}
                       {/if}
                       {#if hasResults}
-                        <label
-                          class="font-inter text-text-brand-secondary flex min-h-8 cursor-pointer items-center gap-2 text-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={expandSnippets}
-                            onchange={(event) => setExpandSnippets(event.currentTarget.checked)}
-                            onkeydown={(event) => {
-                              if (event.key !== 'Escape') event.stopPropagation();
-                            }}
-                            class="accent-nogon-indigo size-4 cursor-pointer"
-                          />
-                          Always expand snippets
-                        </label>
-                        <Separator class="bg-border-brand-muted" />
                         <div class="space-y-2">
                           <p
                             class="font-inter text-text-brand-muted flex items-center gap-1.5 text-xs font-semibold"
@@ -2444,7 +2432,7 @@
               {#if displayResults.length > 0}
                 {#each displayResults as r, i}
                   {@const state = getResultState(r.url, r.label)}
-                  {@const snippetExpanded = state.snippetExpanded ?? expandSnippets}
+                  {@const snippetExpanded = state.snippetExpanded ?? appliedSnippetDefault}
                   {@const updated = r.updated ?? r.added}
                   <article
                     data-result
