@@ -33,6 +33,7 @@ interface Field {
   label: string;
   group: PreferenceGroupKey;
   browserKey: string;
+  legacyMayBeDefault?: true;
   legacyValue?: (storage: Storage) => string | undefined;
   resetMarker?: string;
   capability?: PreferenceCapability;
@@ -90,6 +91,7 @@ export const preferenceFields = {
     capability: semanticSearch,
     defaultValue: () => false,
     browserKey: 'hister-semantic-on',
+    legacyMayBeDefault: true,
   },
   similarityThreshold: {
     kind: 'number',
@@ -103,6 +105,7 @@ export const preferenceFields = {
     defaultAtMin: true,
     defaultValue: (config) => config?.similarityThreshold ?? 0.1,
     browserKey: 'hister-semantic-threshold',
+    legacyMayBeDefault: true,
   },
   semanticWeight: {
     kind: 'number',
@@ -115,6 +118,7 @@ export const preferenceFields = {
     step: 0.05,
     defaultValue: (config) => config?.semanticWeight ?? 0.4,
     browserKey: 'hister-semantic-weight',
+    legacyMayBeDefault: true,
   },
   openSearchPanel: {
     kind: 'boolean',
@@ -250,4 +254,7 @@ export function preferenceValueLabel(key: PreferenceKey, value: PreferenceValue 
 export interface PreferenceChoice {
   value?: PreferenceValue;
   temporary: boolean;
+  ambiguous?: boolean;
 }
+
+export type PreferenceChanges = Partial<Record<PreferenceKey, PreferenceValue | null>>;

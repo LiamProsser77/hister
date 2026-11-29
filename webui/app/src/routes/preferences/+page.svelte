@@ -1,13 +1,20 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { PageHeader } from '@nogon/components';
+  import { Button } from '@nogon/components/ui/button';
+  import PreferenceTransferPreview from '#lib/components/PreferenceTransferPreview.svelte';
   import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { preferenceGroups } from '#lib/preferences.js';
-  import { getPreferences } from '#lib/preferences.svelte.js';
+  import { getPreferences, type PreferencePreview } from '#lib/preferences.svelte.js';
   import { publicConfig } from '#lib/stores.js';
 
   const preferences = getPreferences();
+  let preview = $state.raw<PreferencePreview>();
+  const copyLabel = 'Copy preferences from this browser';
+  $effect.pre(() => {
+    if (preview && !preview.isCurrent()) preview = undefined;
+  });
 </script>
 
 <svelte:head><title>My preferences | Nogon</title></svelte:head>
@@ -40,6 +47,15 @@
         </p>
       {/if}
       <PreferenceStatus />
+      {#if preferences.browserCopyChoices.length}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => (preview = preferences.previewBrowserCopy())}
+        >
+          {copyLabel}
+        </Button>
+      {/if}
     </header>
     {#each preferenceGroups as group (group.key)}
       <section
@@ -57,3 +73,13 @@
     {/each}
   </div>
 </div>
+{#if preview}
+  <PreferenceTransferPreview
+    {preview}
+    title={copyLabel}
+    destination={$publicConfig?.username
+      ? `your account, ${$publicConfig.username}`
+      : 'your account'}
+    onClose={() => (preview = undefined)}
+  />
+{/if}

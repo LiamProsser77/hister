@@ -19,6 +19,215 @@ async function openPreferences(page: Page) {
   return page.getByRole('checkbox', { name: 'Show suggestions' });
 }
 
+test('copying browser preferences previews selected changes and saves one account patch', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    canWrite: false,
+    config: { ...alice, canConfigure: false, showSuggestions: true, semanticEnabled: false },
+  });
+  const patches: unknown[] = [];
+  let saved = snapshot('initial', { theme: 'light' });
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      saved = snapshot('copied', { ...saved.overrides, ...patch.changes });
+    }
+    return route.fulfill({ json: saved });
+  });
+  const legacy = {
+    'hister-show-suggestions': 'false',
+    'hister-theme-preference': 'dark',
+    'hister-skip-delete-confirm': 'true',
+    'hister-semantic-on': 'false',
+    'hister-semantic-weight': '0',
+    'hister-semantic-threshold': '0',
+    'hister-code-numbers': 'invalid',
+    'hister-code-language:doc': 'javascript',
+  };
+  await page.goto('/preferences');
+  const copy = page.getByRole('button', { name: 'Copy preferences from this browser' });
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  await expect(copy).toHaveCount(0);
+  await page.evaluate((values) => {
+    for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+  }, legacy);
+  await page.reload();
+  await copy.click({ timeout: 5000 });
+  const dialog = page.getByRole('dialog', { name: 'Copy preferences from this browser' });
+  const choice = (name: string) => dialog.getByRole('checkbox', { name, exact: true });
+  await expect(dialog).toContainText('alice');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(5);
+  await expect(choice('Show suggestions')).toBeChecked();
+  await expect(choice('Ask before deleting a single result')).toBeChecked();
+  await expect(choice('Theme')).not.toBeChecked();
+  await expect(choice('Theme')).toHaveAccessibleDescription(/Light.*Dark/);
+  await expect(choice('Use semantic search')).not.toBeChecked();
+  await expect(choice('Semantic weight')).not.toBeChecked();
+  await expect(choice('Semantic weight')).toHaveAccessibleDescription(/unavailable/i);
+  await choice('Theme').check();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(copy).toBeFocused();
+  expect(patches).toEqual([]);
+  await copy.click();
+  await expect(choice('Theme')).not.toBeChecked();
+  await choice('Theme').check();
+  await choice('Semantic weight').check();
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
+  await expect
+    .poll(() => patches)
+    .toEqual([
+      {
+        revision: 'initial',
+        changes: {
+          showSuggestions: false,
+          confirmDeleteResult: false,
+          theme: 'dark',
+          semanticWeight: 0,
+        },
+      },
+    ]);
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions' })).not.toBeChecked();
+  expect(
+    await page.evaluate(
+      (keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])),
+      Object.keys(legacy),
+    ),
+  ).toEqual(legacy);
+});
+
+test('copying browser preferences distinguishes deliberate semantic choices after a reload', async ({
+  page,
+}) => {
+  const config = { ...alice, authenticated: false, semanticEnabled: true };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('initial', {}) }),
+  );
+  await page.goto('/preferences');
+  await page.getByRole('checkbox', { name: 'Use semantic search' }).check();
+  const copy = page.getByRole('button', { name: 'Copy preferences from this browser' });
+  await expect(copy).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('hister-semantic-threshold', '0.45'));
+  config.authenticated = true;
+  await page.reload();
+  await copy.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: 'Use semantic search' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Similarity threshold' })).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // An older client changed the raw value after this browser recorded the deliberate choice.
+  await page.evaluate(() => localStorage.setItem('hister-semantic-on', 'false'));
+  await page.reload();
+  await copy.click();
+  await expect(dialog.getByRole('checkbox', { name: 'Use semantic search' })).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Apply selected preferences' })).toBeDisabled();
+});
+
+test('a browser at its storage limit keeps an existing semantic choice available to copy', async ({
+  page,
+}) => {
+  const config = { ...alice, authenticated: false, semanticEnabled: true };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('initial', {}) }),
+  );
+  await page.addInitScript(() => {
+    if (localStorage.getItem('hister-semantic-on') === null)
+      localStorage.setItem('hister-semantic-on', 'false');
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this.getItem(key) === null) throw new DOMException('Storage full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await page.goto('/preferences');
+  await page.getByRole('checkbox', { name: 'Use semantic search' }).check();
+  expect(await page.evaluate(() => localStorage.getItem('hister-semantic-on'))).toBe('true');
+  await expect(page.getByText('Some choices apply only to this tab')).toHaveCount(0);
+  config.authenticated = true;
+  await page.reload();
+  await page.getByRole('button', { name: 'Copy preferences from this browser' }).click();
+  const choice = page.getByRole('dialog').getByRole('checkbox', { name: 'Use semantic search' });
+  await expect(choice).toBeEnabled();
+  await expect(choice).not.toBeChecked();
+});
+
+test('a copy preview requires a new selection after an account edit and closes on account switch', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  const patches: unknown[] = [];
+  let saved = snapshot('first', {});
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  await page.evaluate(() => localStorage.setItem('hister-show-suggestions', 'false'));
+  await page.reload();
+  const copy = page.getByRole('button', { name: 'Copy preferences from this browser' });
+  await copy.click();
+  const dialog = page.getByRole('dialog');
+  const field = dialog.getByRole('checkbox', { name: 'Show suggestions' });
+  const apply = dialog.getByRole('button', { name: 'Apply selected preferences' });
+  await expect(field).toBeChecked();
+  saved = snapshot('updated', { showSuggestions: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(field).toHaveAccessibleDescription(/Current choice.*on/);
+  await expect(field).not.toBeChecked();
+  await expect(apply).toBeDisabled();
+  await field.check();
+  await expect(apply).toBeEnabled();
+  Object.assign(config, { userId: 8, username: 'bob' });
+  saved = snapshot('bob', {}, 8);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Saved to your account, bob')).toBeVisible();
+  expect(patches).toEqual([]);
+});
+
+test('a stale bulk copy preserves an unseen account change until the user resolves it', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  let saved = snapshot('initial', {});
+  const attempts: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      attempts.push(patch);
+      if (patch.revision !== saved.revision) return route.fulfill({ status: 409 });
+      saved = snapshot('copied', { ...saved.overrides, ...patch.changes });
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('hister-show-suggestions', 'false');
+    localStorage.setItem('hister-theme-preference', 'dark');
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Copy preferences from this browser' }).click();
+  saved = snapshot('newer', { theme: 'light' });
+  await page.getByRole('button', { name: 'Apply selected preferences' }).click();
+  const conflict = page.getByRole('group', { name: 'Theme conflict' });
+  await expect(conflict).toContainText('Light');
+  await conflict.getByRole('button', { name: 'Use saved choice' }).click();
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  expect(saved.overrides).toEqual({ theme: 'light', showSuggestions: false });
+  expect(attempts).toEqual([
+    { revision: 'initial', changes: { showSuggestions: false, theme: 'dark' } },
+    { revision: 'newer', changes: { showSuggestions: false } },
+  ]);
+});
+
 async function mockHistoryReads(page: Page) {
   const reads = { entries: [] as boolean[], timeline: [] as boolean[] };
   await page.route('**/api/history**', (route) => {

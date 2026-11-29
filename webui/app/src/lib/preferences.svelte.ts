@@ -9,6 +9,7 @@ import {
   preferenceCapability,
   isPreferenceValue,
   preferenceKeys,
+  type PreferenceChanges,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
@@ -103,6 +104,45 @@ class Preferences {
     this.storage?.write(key, null);
   }
 
+  get browserCopyChoices() {
+    const account = this.account;
+    if (!account || this.status !== 'ready') return [];
+    return preferenceKeys.flatMap((key) => {
+      const choice = this.browser.read(key);
+      const current = account.read(key).value;
+      if (choice?.value === undefined || choice.value === current) return [];
+      return [
+        {
+          key,
+          value: choice.value,
+          ambiguous: choice.ambiguous,
+          preselected: current === undefined && !choice.ambiguous,
+        },
+      ];
+    });
+  }
+
+  previewBrowserCopy() {
+    const account = this.account;
+    const choices = this.browserCopyChoices;
+    if (!account || !choices.length) return;
+    return {
+      choices,
+      isCurrent: () => this.account === account,
+      apply: (selection: PreferenceChanges) => {
+        if (this.storage !== account || this.status !== 'ready') return false;
+        const changes: PreferenceChanges = {};
+        for (const { key, value } of choices) {
+          const current = account.read(key).value ?? null;
+          if (selection[key] === current && current !== value) changes[key] = value;
+        }
+        if (!Object.keys(changes).length) return false;
+        account.writeChanges(changes);
+        return true;
+      },
+    };
+  }
+
   select<K extends PreferenceKey>(key: K, value: string) {
     if (value === '') this.reset(key);
     else if (isPreferenceValue(key, value)) this.set(key, value);
@@ -147,6 +187,7 @@ class Preferences {
   }
 }
 
+export type PreferencePreview = NonNullable<ReturnType<Preferences['previewBrowserCopy']>>;
 const [getPreferences, setPreferences] = createContext<Preferences>();
 export { getPreferences };
 

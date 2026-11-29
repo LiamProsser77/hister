@@ -6,13 +6,13 @@ import {
   preferenceFields,
   preferenceKeys,
   type PreferenceChoice,
+  type PreferenceChanges as Changes,
   type PreferenceKey,
   type PreferenceValue,
 } from './preferences.js';
 
 type Overrides = Partial<Record<PreferenceKey, PreferenceValue>>;
 type Value = PreferenceValue | null;
-type Changes = Partial<Record<PreferenceKey, Value>>;
 type Draft = Partial<Record<PreferenceKey, { original: Value; value: Value }>>;
 type Conflict = { key: PreferenceKey; local: Value; saved: Value };
 type Snapshot = { revision: string; overrides: Overrides };
@@ -100,11 +100,21 @@ export class AccountPreferences {
   }
 
   write(key: PreferenceKey, value: Value) {
+    this.writeChanges({ [key]: value });
+  }
+
+  writeChanges(changes: Changes) {
     if (!this.snapshot || this.paused || (this.status !== 'ready' && this.status !== 'saving'))
       return;
-    const previous = this.draft[key];
-    const original = previous ? previous.original : (this.snapshot.overrides[key] ?? null);
-    this.draft = { ...this.draft, [key]: { original, value } };
+    const draft = { ...this.draft };
+    for (const key of preferenceKeys) {
+      const value = changes[key];
+      if (value === undefined) continue;
+      const previous = draft[key];
+      const original = previous ? previous.original : (this.snapshot.overrides[key] ?? null);
+      draft[key] = { original, value };
+    }
+    this.draft = draft;
     if (!this.running) void this.sync(false);
   }
 
