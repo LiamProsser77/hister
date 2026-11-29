@@ -1,6 +1,10 @@
 {
-  "keys": ["expandDocumentDetails", "expandSnippets", "highlightCode", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
+  "keys": ["expandDocumentDetails", "expandSnippets", "highlightCode", "historyOpenedOnly", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
   "examples": [
+    { "key": "historyOpenedOnly", "value": true, "valid": true },
+    { "key": "historyOpenedOnly", "value": false, "valid": true },
+    { "key": "historyOpenedOnly", "value": null, "valid": true },
+    { "key": "historyOpenedOnly", "value": "false", "valid": false },
     { "key": "highlightCode", "value": false, "valid": true },
     { "key": "highlightCode", "value": true, "valid": true },
     { "key": "highlightCode", "value": null, "valid": true },

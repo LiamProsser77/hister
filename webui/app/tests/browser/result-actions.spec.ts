@@ -349,12 +349,17 @@ for (const path of ['/?q=article', '/history']) {
     const result = page.locator('[data-result]').getByRole('link', { name: preview.title });
     try {
       await page.goto(path);
-      await expect(page.locator('[data-result]')).toContainText(preview.title);
-      await expect(result).toHaveAttribute('aria-busy', 'true');
-      await result.click();
-      await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(path);
-      await expectResultInNewTab(page, () => result.click({ modifiers: ['ControlOrMeta'] }));
+      if (path === '/history') {
+        await expect(page.getByText('Loading preferences…')).toBeVisible();
+        await expect(result).toHaveCount(0);
+      } else {
+        await expect(page.locator('[data-result]')).toContainText(preview.title);
+        await expect(result).toHaveAttribute('aria-busy', 'true');
+        await result.click();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(path);
+        await expectResultInNewTab(page, () => result.click({ modifiers: ['ControlOrMeta'] }));
+      }
     } finally {
       resume.resolve();
     }

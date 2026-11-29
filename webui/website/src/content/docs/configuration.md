@@ -824,6 +824,8 @@ Under **Previews**, choose whether Search and History each open a desktop side p
 
 Choose **Expand document details** to see metadata when a preview opens. The details button in any preview changes the same preference.
 
+Choose **Show only opened results** in History or under **History and actions** in **My preferences**. History opens with your saved choice. The list, timeline counts, and RSS feed all follow that filter.
+
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**

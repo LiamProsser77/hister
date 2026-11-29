@@ -32,6 +32,7 @@ var preferenceFields = []*JSONSchemaField{
 	{Name: "highlightCode", Type: "boolean", Description: "Highlight syntax in code previews."},
 	{Name: "wrapCodeLines", Type: "boolean", Description: "Wrap long lines in code previews."},
 	{Name: "showLineNumbers", Type: "boolean", Description: "Show line numbers in code previews."},
+	{Name: "historyOpenedOnly", Type: "boolean", Description: "Show only opened results in History."},
 	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 

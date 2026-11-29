@@ -72,11 +72,16 @@ class Preferences {
     } as const;
   }
 
-  /** Wait for the first value in each scope and retain it during identity checks on tab focus. */
-  observeValue<K extends PreferenceKey>(key: K) {
+  /** Keep the last value during identity checks. With requireLoaded, failed reads hide it until retry. */
+  observeValue<K extends PreferenceKey>(key: K, { requireLoaded = false } = {}) {
     let applied = $state.raw<{ owner: AccountPreferences | null; value: PreferenceValue<K> }>();
     $effect.pre(() => {
-      if (this.status !== 'loading') applied = { owner: this.account, value: this.read(key).value };
+      const status = this.status;
+      if (requireLoaded && (status === 'load-error' || status === 'identity-error')) {
+        applied = undefined;
+      } else if (status !== 'loading') {
+        applied = { owner: this.account, value: this.read(key).value };
+      }
     });
     return () => (applied?.owner === this.account ? applied.value : undefined);
   }

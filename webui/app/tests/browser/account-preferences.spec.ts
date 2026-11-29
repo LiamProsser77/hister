@@ -19,6 +19,243 @@ async function openPreferences(page: Page) {
   return page.getByRole('checkbox', { name: 'Show suggestions' });
 }
 
+async function mockHistoryReads(page: Page) {
+  const reads = { entries: [] as boolean[], timeline: [] as boolean[] };
+  await page.route('**/api/history**', (route) => {
+    const url = new URL(route.request().url());
+    const opened = url.searchParams.get('opened') === 'true';
+    if (url.pathname.endsWith('/timeline')) {
+      reads.timeline.push(opened);
+      return route.fulfill({
+        json: { days: [], older: { key: 'older', to: 0, count: 0 }, months: [] },
+      });
+    }
+    reads.entries.push(opened);
+    return route.fulfill({
+      json: {
+        documents: [
+          {
+            title: opened ? 'Opened article' : 'Indexed article',
+            url: 'https://example.com/article',
+            added: 1700000000,
+          },
+        ],
+      },
+    });
+  });
+  return reads;
+}
+
+test('History waits for the account filter before requesting entries and timeline counts', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  const reads = await mockHistoryReads(page);
+  const release = Promise.withResolvers<void>();
+  const patches: unknown[] = [];
+  let opened = true;
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      patches.push(changes);
+      opened = changes.historyOpenedOnly;
+    } else await release.promise;
+    return route.fulfill({
+      json: {
+        user_id: 7,
+        revision: String(patches.length),
+        overrides: { historyOpenedOnly: opened },
+      },
+    });
+  });
+  const control = page.getByRole('checkbox', { name: 'Show only opened results' });
+  const results = page.locator('[data-result-link]');
+  try {
+    await page.goto('/history?filter=article');
+    await expect(page.getByText('Loading preferences…')).toBeVisible();
+    await expect(results).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'RSS feed' })).toHaveCount(0);
+    expect(reads).toEqual({ entries: [], timeline: [] });
+  } finally {
+    release.resolve();
+  }
+  await expect(results).toHaveText('Opened article');
+  await expect(control).toBeChecked();
+  await expect(page.getByRole('link', { name: 'RSS feed' })).toHaveAttribute('href', /opened=true/);
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+  expect(patches).toEqual([]);
+  await control.uncheck();
+  await expect(results).toHaveText('Indexed article');
+  await expect.poll(() => reads).toEqual({ entries: [true, false], timeline: [true, false] });
+  await expect.poll(() => patches).toEqual([{ historyOpenedOnly: false }]);
+  await page.goto('/preferences');
+  await expect(control).toBeEnabled();
+  await expect(control).not.toBeChecked();
+  await control.check();
+  await expect
+    .poll(() => patches)
+    .toEqual([{ historyOpenedOnly: false }, { historyOpenedOnly: true }]);
+  await page.goto('/history');
+  await expect(results).toHaveText('Opened article');
+  expect(await page.evaluate(() => localStorage.getItem('historyOpenedOnly'))).toBeNull();
+});
+
+test('retrying the first History preference read waits for the saved filter', async ({ page }) => {
+  await mockAPI(page, { config: alice });
+  const reads = await mockHistoryReads(page);
+  const retry = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route('**/api/preferences', async (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 503 });
+    await retry.promise;
+    return route.fulfill({
+      json: { user_id: 7, revision: '1', overrides: { historyOpenedOnly: true } },
+    });
+  });
+  await page.goto('/history');
+  await expect(page.getByRole('alert')).toContainText('Could not load account preferences.');
+  const rows = page.locator('[data-result-link]');
+  try {
+    await page.getByRole('button', { name: 'Retry load' }).click();
+    await expect.poll(() => attempts).toBe(2);
+    await expect(page.getByText('Loading preferences…')).toBeVisible();
+    await expect(rows).toHaveCount(0);
+    expect(reads).toEqual({ entries: [], timeline: [] });
+  } finally {
+    retry.resolve();
+  }
+  await expect(rows).toHaveText('Opened article');
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+});
+
+test('browser History uses the legacy filter on its first visit and follows edits in another tab', async ({
+  page,
+  context,
+}) => {
+  await mockAPI(page);
+  const reads = await mockHistoryReads(page);
+  await page.goto('/preferences');
+  await page.evaluate(() => localStorage.setItem('historyOpenedOnly', 'true'));
+  await page.goto('/history');
+  const choice = { name: 'Show only opened results' };
+  await expect(page.locator('[data-result-link]')).toHaveText('Opened article');
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+  const personal = await context.newPage();
+  await mockAPI(personal);
+  await personal.goto('/preferences');
+  const saved = personal.getByRole('checkbox', choice);
+  await expect(saved).toBeChecked();
+  await personal.getByRole('button', { name: 'Use default for Show only opened results' }).click();
+  await expect(page.locator('[data-result-link]')).toHaveText('Indexed article');
+  await expect.poll(() => reads).toEqual({ entries: [true, false], timeline: [true, false] });
+  await page.reload();
+  await expect(page.locator('[data-result-link]')).toHaveText('Indexed article');
+  expect(await page.evaluate(() => localStorage.getItem('historyOpenedOnly'))).toBeNull();
+  await page.getByRole('checkbox', choice).check();
+  await expect(saved).toBeChecked();
+  await expect(page.getByRole('link', { name: 'RSS feed' })).toHaveAttribute('href', /opened=true/);
+});
+
+test('unavailable History sends no list or timeline requests and retains the saved filter', async ({
+  page,
+}) => {
+  const config = { authMode: 'user', authenticated: false, public: true, historyEnabled: false };
+  await mockAPI(page, { config });
+  const reads = await mockHistoryReads(page);
+  await page.goto('/preferences');
+  await page.evaluate(() => localStorage.setItem('historyOpenedOnly', 'true'));
+  await page.reload();
+  const control = page.getByRole('checkbox', { name: 'Show only opened results' });
+  await expect(control).toBeDisabled();
+  await expect(control).toBeChecked();
+  await expect(page.getByText('History is unavailable for this session.')).toBeVisible();
+  await page.goto('/history');
+  await expect(page).toHaveURL('/');
+  expect(reads).toEqual({ entries: [], timeline: [] });
+  Object.assign(config, {
+    authMode: 'none',
+    authenticated: true,
+    public: false,
+    historyEnabled: true,
+  });
+  await page.goto('/history');
+  await expect(page.locator('[data-result-link]')).toHaveText('Opened article');
+  await expect(control).toBeChecked();
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+  Object.assign(config, {
+    authMode: 'user',
+    authenticated: false,
+    public: true,
+    historyEnabled: false,
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL('/');
+  expect(reads).toEqual({ entries: [true], timeline: [true] });
+});
+
+test('deleting an opened History entry keeps the indexed result if the filter changes', async ({
+  page,
+}) => {
+  await mockAPI(page);
+  const reads = await mockHistoryReads(page);
+  const deletion = Promise.withResolvers<void>();
+  await page.route('**/api/history', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await deletion.promise;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/history');
+  const control = page.getByRole('checkbox', { name: 'Show only opened results' });
+  const result = page.locator('[data-result-link]');
+  await control.check();
+  await expect(result).toHaveText('Opened article');
+  try {
+    const pending = page.waitForRequest(
+      (req) => req.url().endsWith('/api/history') && req.method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Delete entry' }).click();
+    await pending;
+    await control.uncheck();
+    await expect(result).toHaveText('Indexed article');
+    await expect.poll(() => reads.timeline).toEqual([false, true, false]);
+  } finally {
+    deletion.resolve();
+  }
+  await expect.poll(() => reads.timeline).toEqual([false, true, false, false]);
+  await expect(result).toHaveText('Indexed article');
+});
+
+test('switching accounts on History clears the previous results and reloads even for the same filter', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  const reads = await mockHistoryReads(page);
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/preferences', async (route) => {
+    if (config.userId === 8) await release.promise;
+    return route.fulfill({
+      json: { user_id: config.userId, revision: '1', overrides: { historyOpenedOnly: true } },
+    });
+  });
+  await page.goto('/history');
+  const rows = page.locator('[data-result-link]');
+  await expect(rows).toHaveText('Opened article');
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+  Object.assign(config, { userId: 8, username: 'bob' });
+  try {
+    const nextAccountRead = page.waitForRequest('**/api/preferences');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await nextAccountRead;
+    await expect(rows).toHaveCount(0);
+    expect(reads).toEqual({ entries: [true], timeline: [true] });
+  } finally {
+    release.resolve();
+  }
+  await expect(rows).toHaveText('Opened article');
+  await expect.poll(() => reads).toEqual({ entries: [true, true], timeline: [true, true] });
+});
+
 test('visitors can edit their preferences before searching', async ({ page }) => {
   await mockAPI(page, {
     canWrite: false,

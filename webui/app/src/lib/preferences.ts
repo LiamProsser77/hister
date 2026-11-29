@@ -7,6 +7,7 @@ export const preferenceGroups = [
   { key: 'appearance', label: 'Appearance' },
   { key: 'search', label: 'Search' },
   { key: 'previews', label: 'Previews' },
+  { key: 'history', label: 'History and actions' },
 ] as const;
 export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
 
@@ -155,6 +156,18 @@ export const preferenceFields = {
     group: 'previews',
     defaultValue: () => false,
     browserKey: 'hister-code-numbers',
+  },
+  historyOpenedOnly: {
+    kind: 'boolean',
+    label: 'Show only opened results',
+    group: 'history',
+    capability: {
+      label: 'History',
+      unavailable: 'History is unavailable for this session.',
+      available: (config) => config?.historyEnabled === true,
+    },
+    defaultValue: () => false,
+    browserKey: 'historyOpenedOnly',
   },
   theme: {
     kind: 'choice',
