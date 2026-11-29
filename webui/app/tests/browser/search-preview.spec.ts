@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, test, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 import { mockAPI, original, preview, previewPath } from './fixtures';
 
@@ -560,6 +560,58 @@ test('preview headers hide downloads for web pages, remote snapshots, and missin
   }
 });
 
+async function mockAccountChoices(page: Page, overrides: Record<string, boolean> = {}) {
+  const patches: Record<string, boolean | null>[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      patches.push(changes);
+      for (const [key, value] of Object.entries<boolean | null>(changes)) {
+        if (value === null) delete overrides[key];
+        else overrides[key] = value;
+      }
+    }
+    return route.fulfill({
+      json: { user_id: 7, revision: `7.${patches.length}`, overrides },
+    });
+  });
+  return patches;
+}
+
+const previewAccount = { authMode: 'user', userId: 7, username: 'alice' };
+
+test('document details share the account choice in the panel, fullscreen and My preferences', async ({
+  page,
+  isMobile,
+}) => {
+  await mockAPI(page, { config: previewAccount });
+  const patches = await mockAccountChoices(page, { expandDocumentDetails: true });
+  await page.goto('/?q=article');
+  if (isMobile) await page.getByRole('link', { name: 'Preview', exact: true }).click();
+  const details = page.locator('#preview-document-details');
+  await expect(details).toBeVisible();
+  if (!isMobile) await page.getByRole('button', { name: 'Enter fullscreen' }).click();
+  await expect(details).toBeVisible();
+  expect(patches).toEqual([]);
+  await page.getByRole('button', { name: 'Hide document details' }).click();
+  await expect(details).toHaveCount(0);
+  await expect.poll(() => patches).toEqual([{ expandDocumentDetails: false }]);
+  await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+  await expect(page).toHaveURL('/?q=article');
+
+  await page.goto('/preferences');
+  const choice = page.getByRole('checkbox', { name: 'Expand document details' });
+  await expect(choice).toBeEnabled();
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+  await expect
+    .poll(() => patches)
+    .toEqual([{ expandDocumentDetails: false }, { expandDocumentDetails: true }]);
+  await page.goto(previewPath());
+  await expect(details).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('hister-preview-details-open'))).toBeNull();
+});
+
 test.describe('shared preview navigation', () => {
   const documents = [
     { id: 'document-1', url: original, title: preview.title, added: preview.added },
@@ -570,8 +622,8 @@ test.describe('shared preview navigation', () => {
     { path: '/history?filter=article', action: 'Preview entry' },
   ];
 
-  test.beforeEach(async ({ page }) => {
-    await mockAPI(page, { config: { hotkeys: { v: 'view_result_popup' } } });
+  async function mockNavigation(page: Page, config: Record<string, unknown> = {}) {
+    await mockAPI(page, { config: { hotkeys: { v: 'view_result_popup' }, ...config } });
     await page.routeWebSocket('**/search', (socket) => {
       socket.onMessage((message) => {
         const results = JSON.parse(String(message)).text === 'missing' ? [] : documents;
@@ -604,13 +656,14 @@ test.describe('shared preview navigation', () => {
         },
       });
     });
-  });
+  }
 
   for (const source of pages) {
     test(`${source.path} preserves document and version through fullscreen and browser history`, async ({
       page,
       isMobile,
     }) => {
+      await mockNavigation(page);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(source.path);
@@ -661,6 +714,10 @@ test.describe('shared preview navigation', () => {
       await expect(page.locator('.preview-panel')).toHaveCount(0);
       await page.reload();
       await expect(rows).toHaveCount(2);
+      if (!isMobile) {
+        await expect(page.locator('.preview-panel')).toBeVisible();
+        await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+      }
       await expect(page.locator('.preview-panel')).toHaveCount(0);
       await page.keyboard.press('v');
       await expect(page.getByRole('heading', { name: preview.title, exact: true })).toBeVisible();
@@ -685,8 +742,107 @@ test.describe('shared preview navigation', () => {
     });
   }
 
+  test('legacy panel choices and My preferences update open Search and History tabs', async ({
+    page,
+    context,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Split panels are only available on desktop.');
+    await mockNavigation(page);
+    await page.goto('/preferences');
+    await page.evaluate(() => {
+      localStorage.setItem('hister-panel-open', 'false');
+      localStorage.setItem('hister-history-panel-open', 'true');
+      localStorage.setItem('hister-preview-details-open', 'true');
+    });
+    await page.reload();
+    const searchChoice = page.getByRole('checkbox', { name: 'Open side panel in Search' });
+    const historyChoice = page.getByRole('checkbox', { name: 'Open side panel in History' });
+    await expect(searchChoice).not.toBeChecked();
+    await expect(historyChoice).toBeChecked();
+    const search = await context.newPage();
+    await mockNavigation(search);
+    await search.goto(pages[0].path);
+    await expect(search.locator('[data-result]')).toHaveCount(2);
+    await expect(search.locator('.preview-panel')).toHaveCount(0);
+    const history = await context.newPage();
+    await mockNavigation(history);
+    await history.goto(pages[1].path);
+    await expect(history.locator('#preview-document-details')).toBeVisible();
+
+    await searchChoice.check();
+    await expect(search.locator('#preview-document-details')).toBeVisible();
+    await history.getByRole('button', { name: 'Close preview', exact: true }).click();
+    await expect(historyChoice).not.toBeChecked();
+    await expect(search.locator('.preview-panel')).toBeVisible();
+    await historyChoice.check();
+    await expect(history.locator('#preview-document-details')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Expand document details' }).uncheck();
+    for (const tab of [search, history]) {
+      await expect(
+        tab.getByRole('button', { name: 'Show document details', exact: true }),
+      ).toBeVisible();
+    }
+  });
+
+  test('disabled previews keep saved choices and leave search and history shortcuts inactive', async ({
+    page,
+  }) => {
+    await mockNavigation(page, { disablePreviews: true });
+    await page.goto('/preferences');
+    await page.evaluate(() => {
+      localStorage.setItem('hister-history-panel-open', 'false');
+      localStorage.setItem('hister-preview-details-open', 'true');
+    });
+    await page.reload();
+    const group = page.getByRole('region', { name: 'Previews', exact: true });
+    await expect(group.getByText('Previews are disabled on this instance.')).toBeVisible();
+    const controls = group.getByRole('checkbox');
+    await expect(controls).toHaveCount(3);
+    for (const control of await controls.all()) await expect(control).toBeDisabled();
+    for (const source of pages) {
+      await page.goto(source.path);
+      await expect(page.locator('[data-result]')).toHaveCount(2);
+      await page.keyboard.press('v');
+      await expect(page).toHaveURL(source.path);
+      await expect(page.locator('[data-result]').first()).toBeVisible();
+      await expect(page.locator('.preview-panel')).toHaveCount(0);
+    }
+    await page.goto(previewPath());
+    await expect(page.getByText('Saved article content', { exact: true })).toBeVisible();
+    await expect(page.locator('#preview-document-details')).toHaveCount(0);
+    await mockNavigation(page);
+    await page.goto('/preferences');
+    const history = group.getByRole('checkbox', { name: 'Open side panel in History' });
+    await expect(history).toBeEnabled();
+    await expect(history).not.toBeChecked();
+    await expect(group.getByRole('checkbox', { name: 'Expand document details' })).toBeChecked();
+  });
+
+  test('disabling previews returns an open fullscreen document to its results', async ({
+    page,
+    isMobile,
+  }) => {
+    await mockNavigation(page);
+    await page.goto(pages[1].path);
+    await expect(page.locator('[data-result]')).toHaveCount(2);
+    await page.keyboard.press('v');
+    await expect(page).toHaveURL(/\/preview\?/);
+    if (!isMobile)
+      await expect(page.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
+    await mockNavigation(page, { disablePreviews: true });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page).toHaveURL(pages[1].path);
+    await expect(page.locator('[data-result]').first()).toBeVisible();
+    await expect(page.locator('.preview-panel')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(pages[1].path);
+  });
+
   test('panel width is shared while open preferences stay separate', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Split panels are only available on desktop.');
+    await mockNavigation(page, previewAccount);
+    const patches = await mockAccountChoices(page);
     await page.goto(pages[0].path);
     const separator = page.getByRole('separator', { name: 'Resize preview panel' });
     const box = (await separator.boundingBox())!;
@@ -696,7 +852,9 @@ test.describe('shared preview navigation', () => {
     await page.mouse.up();
     const width = await page.evaluate(() => localStorage.getItem('hister-panel-width'));
     expect(Number(width)).toBeLessThan(50);
+    expect(patches).toEqual([]);
     await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+    await expect.poll(() => patches).toEqual([{ openSearchPanel: false }]);
     await page.goto(pages[1].path);
     await expect(page.locator('.preview-panel')).toBeVisible();
     const panelStyle = await page.locator('.preview-panel').locator('..').getAttribute('style');
@@ -714,8 +872,24 @@ test.describe('shared preview navigation', () => {
       .getByRole('link', { name: 'Preview', exact: true })
       .click();
     await expect(page.locator('.preview-panel')).toBeVisible();
+    await page.getByRole('button', { name: 'Enter fullscreen', exact: true }).click();
+    await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+    await expect(page.locator('.preview-panel')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/preview\?/);
+    await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+    await expect(page).toHaveURL(pages[0].path);
+    await expect(page.getByRole('heading', { name: preview.title, exact: true })).toBeVisible();
     await page.reload();
+    await expect(page.locator('[data-result]')).toHaveCount(2);
+    await expect(page.locator('.preview-panel')).toHaveCount(0);
+    expect(patches).toEqual([{ openSearchPanel: false }]);
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Show preview', exact: true }).click();
     await expect(page.locator('.preview-panel')).toBeVisible();
+    await expect
+      .poll(() => patches)
+      .toEqual([{ openSearchPanel: false }, { openSearchPanel: true }]);
   });
 });
 

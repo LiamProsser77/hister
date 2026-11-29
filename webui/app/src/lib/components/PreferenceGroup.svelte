@@ -27,7 +27,9 @@
   {#each sections as [capability, members] (capability)}
     {#if capability}
       <fieldset class="divide-border-brand-muted min-w-0 divide-y">
-        <legend class="text-sm font-semibold">{capability.label}</legend>
+        <legend class="text-sm font-semibold" class:sr-only={sections.size === 1}>
+          {capability.label}
+        </legend>
         {#if !preferences.read(members[0]).available}
           <p class="font-inter text-text-brand-muted py-1 text-xs">{capability.unavailable}</p>
         {/if}

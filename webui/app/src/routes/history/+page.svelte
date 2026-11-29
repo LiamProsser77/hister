@@ -90,10 +90,10 @@
   const resultLinks = new ResultLinks();
   let highlightIdx = $state(0);
 
-  let disablePreviews = $state(false);
   const previewState = new PreviewState({
-    storageKey: 'hister-history-panel-open',
+    panelPreference: 'openHistoryPanel',
     onReturn: pushHistoryPageHistory,
+    replaceWithResults: () => replaceHistoryPageHistory(filter),
   });
 
   // --- History state helpers ---
@@ -589,7 +589,6 @@
       return;
     }
     keyHandler = new KeyHandler((cfg as any).hotkeys ?? {}, hotkeyActions);
-    disablePreviews = (cfg as any).disablePreviews ?? false;
   });
 
   // Reset highlight when the list changes
@@ -931,7 +930,7 @@
                         </div>
                       </div>
                       <nav class="flex shrink-0 items-center gap-1 self-start">
-                        {#if !disablePreviews}
+                        {#if previewState.available}
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -977,7 +976,7 @@
       {/if}
 
       <!-- Preview panel: fullscreen (both mobile and desktop) or split-pane (desktop only) -->
-      {#if !disablePreviews}
+      {#if previewState.available}
         {#if previewState.fullscreen}
           <PreviewPanel
             url={previewState.url}

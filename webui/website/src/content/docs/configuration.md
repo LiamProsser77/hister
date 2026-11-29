@@ -820,6 +820,10 @@ Choose **Use device theme** to follow your operating system, **Light** or **Dark
 
 **Open results in a new tab** applies to result titles and the open result shortcut in both Search and History. To open just one result in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.
 
+Under **Previews**, choose whether Search and History each open a desktop side panel. Closing a side panel saves that choice. Selecting **Preview** on a result opens it for the current visit. On smaller screens it opens in fullscreen. Panel width stays in this browser.
+
+Choose **Expand document details** to see metadata when a preview opens. The details button in any preview changes the same preference.
+
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**

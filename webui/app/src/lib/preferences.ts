@@ -6,6 +6,7 @@ import { defaultTheme, legacyTheme, themeOptions } from './theme.js';
 export const preferenceGroups = [
   { key: 'appearance', label: 'Appearance' },
   { key: 'search', label: 'Search' },
+  { key: 'previews', label: 'Previews' },
 ] as const;
 export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
 
@@ -19,6 +20,12 @@ const semanticSearch: PreferenceCapability = {
   label: 'Semantic search',
   unavailable: 'Semantic search is unavailable on this instance.',
   available: (config: AppConfig | null) => config?.semanticEnabled === true,
+};
+
+const previews: PreferenceCapability = {
+  label: 'Document previews',
+  unavailable: 'Previews are disabled on this instance.',
+  available: (config) => config !== null && !config.disablePreviews,
 };
 
 interface Field {
@@ -103,6 +110,30 @@ export const preferenceFields = {
     step: 0.05,
     defaultValue: (config) => config?.semanticWeight ?? 0.4,
     browserKey: 'hister-semantic-weight',
+  },
+  openSearchPanel: {
+    kind: 'boolean',
+    label: 'Open side panel in Search',
+    group: 'previews',
+    capability: previews,
+    defaultValue: () => true,
+    browserKey: 'hister-panel-open',
+  },
+  openHistoryPanel: {
+    kind: 'boolean',
+    label: 'Open side panel in History',
+    group: 'previews',
+    capability: previews,
+    defaultValue: () => true,
+    browserKey: 'hister-history-panel-open',
+  },
+  expandDocumentDetails: {
+    kind: 'boolean',
+    label: 'Expand document details',
+    group: 'previews',
+    capability: previews,
+    defaultValue: () => false,
+    browserKey: 'hister-preview-details-open',
   },
   theme: {
     kind: 'choice',

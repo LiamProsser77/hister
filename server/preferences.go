@@ -26,6 +26,9 @@ var preferenceFields = []*JSONSchemaField{
 	{Name: "useSemanticSearch", Type: "boolean", Description: "Include semantic matches when the instance supports them."},
 	{Name: "similarityThreshold", Type: "number", ExclusiveMinimum: new(0.0), Maximum: new(1.0), Description: "Minimum similarity for semantic matches, greater than zero and at most one. Use null for the instance default."},
 	{Name: "semanticWeight", Type: "number", Minimum: new(0.0), Maximum: new(1.0), Description: "Weight of semantic scores when ranking results, from zero to one."},
+	{Name: "openSearchPanel", Type: "boolean", Description: "Open the desktop preview panel in Search by default."},
+	{Name: "openHistoryPanel", Type: "boolean", Description: "Open the desktop preview panel in History by default."},
+	{Name: "expandDocumentDetails", Type: "boolean", Description: "Expand document details in previews."},
 	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 

@@ -199,15 +199,15 @@
   let showPopup = $state(false);
   let popupUrl = $state('');
   let popupHintTitle = $state('');
-  let disablePreviews = $state(false);
   const preferences = getPreferences();
   const resultLinks = new ResultLinks();
   const suggestionsPreference = $derived(preferences.read('showSuggestions'));
   const showSuggestions = $derived(preferences.status !== 'loading' && suggestionsPreference.value);
 
   const previewState = new PreviewState({
-    storageKey: 'hister-panel-open',
+    panelPreference: 'openSearchPanel',
     onReturn: pushSearchHistory,
+    replaceWithResults: replaceSearchHistory,
     beforeOpen: () => debouncedURLUpdate.flush(),
   });
 
@@ -461,7 +461,7 @@
   const hasResults = $derived(!searchPending && totalResults > 0);
   const showPreviewPanel = $derived(
     hasResults &&
-      !disablePreviews &&
+      previewState.available &&
       (previewState.fullscreen || (previewState.panelOpen && previewState.isDesktop)),
   );
   const panelResult = $derived(
@@ -1544,7 +1544,6 @@
         historyEnabled: appConfig.historyEnabled,
         search: appConfig.search,
       };
-      disablePreviews = (appConfig as any).disablePreviews ?? false;
       if (
         !config.canWrite &&
         currentTip.some((part) => part.type === 'link' && part.href.endsWith('/rules'))
@@ -2213,7 +2212,7 @@
                         My preferences
                       </a>
                       <Separator class="bg-border-brand-muted" />
-                      {#if hasResults && previewState.isDesktop && !previewState.panelOpen && !disablePreviews}
+                      {#if hasResults && previewState.isDesktop && !previewState.panelOpen && previewState.available}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -2412,7 +2411,7 @@
                               {formatRelativeTime(updated, true)}
                             </time>
                           {/if}
-                          {#if !disablePreviews}
+                          {#if previewState.available}
                             <span
                               aria-hidden="true"
                               class="font-inter text-text-brand-muted/60 shrink-0 text-xs md:text-sm"

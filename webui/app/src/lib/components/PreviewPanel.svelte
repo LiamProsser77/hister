@@ -7,11 +7,8 @@
   import PreviewLoadError from './PreviewLoadError.svelte';
   import { apiFetch } from '#lib/api.js';
   import { resolve } from '$app/paths';
-  import {
-    buildPreviewUrl,
-    getStoredPreviewDetailsOpen,
-    setStoredPreviewDetailsOpen,
-  } from '#lib/preview.svelte.js';
+  import { getPreferences } from '#lib/preferences.svelte.js';
+  import { buildPreviewUrl } from '#lib/preview.svelte.js';
   import { formatTimestamp, formatMetaDate } from '#lib/search.js';
   import type {
     DocumentPreviewResponse,
@@ -36,7 +33,7 @@
     Info,
     Video,
   } from '@lucide/svelte';
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
 
   interface Props {
     url: string;
@@ -89,7 +86,9 @@
   let extractorsLoading = $state(false);
 
   let showEmbeddedVideos = $state(false);
-  let showDocumentDetails = $state(false);
+  const preferences = getPreferences();
+  const expandDetails = preferences.observeValue('expandDocumentDetails');
+  const showDocumentDetails = $derived(expandDetails() === true);
   const previewMetadataEntries = $derived(
     [
       { label: 'Author', value: meta?.author },
@@ -99,13 +98,14 @@
     ].filter((entry) => entry.value),
   );
   const hasDocumentDetails = $derived(
-    !!documentDetails ||
-      added !== null ||
-      updated !== null ||
-      searchScore !== undefined ||
-      previewMetadataEntries.length > 0 ||
-      versionCount > 0 ||
-      !!meta?.videos?.length,
+    preferences.read('expandDocumentDetails').available &&
+      (!!documentDetails ||
+        added !== null ||
+        updated !== null ||
+        searchScore !== undefined ||
+        previewMetadataEntries.length > 0 ||
+        versionCount > 0 ||
+        !!meta?.videos?.length),
   );
 
   type DetailEntry = { field: string; value: unknown };
@@ -126,15 +126,6 @@
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, value]) => ({ field: `metadata.${key}`, value })),
   );
-
-  onMount(() => {
-    showDocumentDetails = getStoredPreviewDetailsOpen();
-  });
-
-  function toggleDocumentDetails() {
-    showDocumentDetails = !showDocumentDetails;
-    setStoredPreviewDetailsOpen(showDocumentDetails);
-  }
 
   function formatTechnicalValue(value: unknown): string {
     if (typeof value === 'string') return value === '' ? '""' : value;
@@ -506,7 +497,9 @@
             </Tooltip.Root>
             {#if hasDocumentDetails}
               <Tooltip.Root>
-                <Tooltip.Trigger onclick={toggleDocumentDetails}>
+                <Tooltip.Trigger
+                  onclick={() => preferences.set('expandDocumentDetails', !showDocumentDetails)}
+                >
                   {#snippet child({ props })}
                     <Button
                       {...props}
@@ -520,6 +513,7 @@
                         : 'Show document details'}
                       aria-expanded={showDocumentDetails}
                       aria-controls="preview-document-details"
+                      disabled={!preferences.canEdit('expandDocumentDetails')}
                     >
                       <Info class="size-4" />
                     </Button>
