@@ -70,10 +70,12 @@ services:
     volumes:
       - ./data:/nogon/data
     ports:
-      - 4433:4433
+      - '127.0.0.1:4433:4433'
 ```
 
-Start Nogon with `docker compose up -d`, then open <http://localhost:4433>.
+Start Nogon with `docker compose up -d`, then open <http://localhost:4433> on the
+Docker host. Use Docker Engine 28.0.0 or later for local access. On older versions,
+devices on the same network segment can reach [ports published to localhost](https://docs.docker.com/engine/network/port-publishing/#publishing-ports).
 
 ### Upgrading an Existing Container
 
@@ -87,7 +89,11 @@ If you move or rename the checkout directory, keep the original Compose project
 name with `docker compose -p ORIGINAL_PROJECT` so Compose selects the same volume.
 Do not use `down --volumes` during an upgrade.
 
-After updating your image selection, run:
+If you copied an older Compose file and want local access only, replace
+`4433:4433` with `'127.0.0.1:4433:4433'` in its `ports` list. Pulling a new
+image alone keeps the old port mapping.
+
+Run these commands to apply the updated Compose file.
 
 ```bash
 docker compose pull
@@ -107,25 +113,39 @@ work; a nonempty Nogon value takes precedence.
 
 ### Docker Compose with External Access
 
-To make Nogon accessible from other devices, extend the `environment` section
-under the `nogon` service in your Compose file:
+To connect from other devices on a trusted LAN, replace the `ports` and
+`environment` sections of the basic service with the following. Replace
+`192.168.1.100` in both places with the Docker host's LAN address. Generate a
+token with `openssl rand -hex 32` and add `NOGON_TOKEN=<generated token>` to a
+private `.env` file beside `compose.yml`.
 
 ```yaml
+ports:
+  - '192.168.1.100:4433:4433'
 environment:
   NOGON_DATA_DIR: /nogon/data
-  NOGON__SERVER__ADDRESS: 0.0.0.0:4433
-  NOGON__SERVER__BASE_URL: http://192.168.1.100:4433 # Use your actual IP/hostname
+  NOGON__SERVER__BASE_URL: http://192.168.1.100:4433
+  NOGON__APP__ACCESS_TOKEN: '${NOGON_TOKEN:?Set NOGON_TOKEN in .env}'
 ```
+
+Run `docker compose up -d`, then open the LAN URL and sign in with the token.
+HTTP sends the token and page contents unencrypted. For access over an untrusted
+network, use an HTTPS reverse proxy.
+
+If your image only supports Hister settings, use `HISTER__SERVER__BASE_URL` and
+`HISTER__APP__ACCESS_TOKEN` as the environment keys for the URL and token.
 
 ### Docker Compose Behind Reverse Proxy
 
-When running behind a reverse proxy, use your public URL instead:
+For an HTTPS reverse proxy running on the Docker host, keep the basic loopback
+port mapping and point the proxy at `http://127.0.0.1:4433`. Set `NOGON_TOKEN`
+in your private `.env` file and use your public URL in the service environment.
 
 ```yaml
 environment:
   NOGON_DATA_DIR: /nogon/data
-  NOGON__SERVER__ADDRESS: 0.0.0.0:4433
   NOGON__SERVER__BASE_URL: https://nogon.example.com # Your public URL
+  NOGON__APP__ACCESS_TOKEN: '${NOGON_TOKEN:?Set NOGON_TOKEN in .env}'
 ```
 
 See [Server Setup](server-setup) for reverse proxy examples and access control.

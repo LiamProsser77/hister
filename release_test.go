@@ -313,6 +313,11 @@ func TestComposeImageAliasesPreserveStorage(t *testing.T) {
 					Build         struct {
 						CacheFrom []string `json:"cache_from"`
 					}
+					Ports []struct {
+						HostIP    string `json:"host_ip"`
+						Published string
+						Target    int
+					}
 					Volumes []struct{ Type, Source, Target string }
 				}
 				Volumes map[string]struct{ Name string }
@@ -329,6 +334,9 @@ func TestComposeImageAliasesPreserveStorage(t *testing.T) {
 			}
 			if want := []string{tc.image, "type=registry,ref=" + tc.cache}; !slices.Equal(service.Build.CacheFrom, want) {
 				t.Errorf("cache images = %v, want %v", service.Build.CacheFrom, want)
+			}
+			if len(service.Ports) != 1 || service.Ports[0].HostIP != "127.0.0.1" || service.Ports[0].Published != "4433" || service.Ports[0].Target != 4433 {
+				t.Errorf("published ports = %+v, want only 127.0.0.1:4433:4433", service.Ports)
 			}
 			if len(service.Volumes) != 1 || service.Volumes[0].Type != "volume" || service.Volumes[0].Source != "hister_data" || service.Volumes[0].Target != "/hister/data" {
 				t.Fatalf("existing data mount changed: %v", service.Volumes)

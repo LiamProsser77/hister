@@ -19,7 +19,7 @@ services:
     cap_drop:
       - ALL
     ports:
-      - '4433:4433'
+      - '127.0.0.1:4433:4433'
     volumes:
       - hister_data:/hister/data
     tmpfs:
