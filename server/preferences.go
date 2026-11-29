@@ -23,6 +23,9 @@ var preferenceFields = []*JSONSchemaField{
 	{Name: "showSuggestions", Type: "boolean", Description: "Show suggestions while typing a search."},
 	{Name: "openResultsOnNewTab", Type: "boolean", Description: "Open search and history results in a new tab."},
 	{Name: "expandSnippets", Type: "boolean", Description: "Expand search result snippets by default."},
+	{Name: "useSemanticSearch", Type: "boolean", Description: "Include semantic matches when the instance supports them."},
+	{Name: "similarityThreshold", Type: "number", ExclusiveMinimum: new(0.0), Maximum: new(1.0), Description: "Minimum similarity for semantic matches, greater than zero and at most one. Use null for the instance default."},
+	{Name: "semanticWeight", Type: "number", Minimum: new(0.0), Maximum: new(1.0), Description: "Weight of semantic scores when ranking results, from zero to one."},
 	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 
@@ -35,6 +38,12 @@ func validPreferenceValue(field *JSONSchemaField, raw json.RawMessage) bool {
 	switch field.Type {
 	case "boolean":
 		return string(raw) == "true" || string(raw) == "false"
+	case "number":
+		var value float64
+		return json.Unmarshal(raw, &value) == nil &&
+			(field.Minimum == nil || value >= *field.Minimum) &&
+			(field.ExclusiveMinimum == nil || value > *field.ExclusiveMinimum) &&
+			(field.Maximum == nil || value <= *field.Maximum)
 	case "string":
 		var value string
 		return json.Unmarshal(raw, &value) == nil && slices.Contains(field.Enum, value)

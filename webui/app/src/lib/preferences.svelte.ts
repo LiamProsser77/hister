@@ -6,6 +6,7 @@ import { AccountPreferences } from './account-preferences.svelte.js';
 import { BrowserPreferences } from './browser-preferences.svelte.js';
 import {
   preferenceFields,
+  preferenceCapability,
   isPreferenceValue,
   preferenceKeys,
   type PreferenceKey,
@@ -65,6 +66,7 @@ class Preferences {
     const value = isPreferenceValue(key, choice?.value) ? choice.value : undefined;
     return {
       value: value ?? defaultValue,
+      available: preferenceCapability(key)?.available(this.config()) ?? true,
       defaultValue,
       overridden: value !== undefined,
     } as const;
@@ -77,6 +79,15 @@ class Preferences {
       if (this.status !== 'loading') applied = { owner: this.account, value: this.read(key).value };
     });
     return () => (applied?.owner === this.account ? applied.value : undefined);
+  }
+
+  canEdit(key: PreferenceKey) {
+    const field = preferenceFields[key];
+    return (
+      this.editable &&
+      this.read(key).available &&
+      (!('enabledBy' in field) || this.read(field.enabledBy).value === true)
+    );
   }
 
   set<K extends PreferenceKey>(key: K, value: PreferenceValue<K>) {

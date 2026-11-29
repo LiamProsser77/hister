@@ -9,17 +9,39 @@ export const preferenceGroups = [
 ] as const;
 export type PreferenceGroupKey = (typeof preferenceGroups)[number]['key'];
 
+interface PreferenceCapability {
+  label: string;
+  unavailable: string;
+  available(config: AppConfig | null): boolean;
+}
+
+const semanticSearch: PreferenceCapability = {
+  label: 'Semantic search',
+  unavailable: 'Semantic search is unavailable on this instance.',
+  available: (config: AppConfig | null) => config?.semanticEnabled === true,
+};
+
 interface Field {
   label: string;
   group: PreferenceGroupKey;
   browserKey: string;
   legacyValue?: (storage: Storage) => string | undefined;
   resetMarker?: string;
+  capability?: PreferenceCapability;
+  enabledBy?: string;
 }
 
 type PreferenceField = Field &
   (
     | { kind: 'boolean'; defaultValue: (config: AppConfig | null) => boolean }
+    | {
+        kind: 'number';
+        min: number;
+        max: number;
+        step: number;
+        defaultAtMin?: true;
+        defaultValue: (config: AppConfig | null) => number;
+      }
     | {
         kind: 'choice';
         options: readonly { value: string; label: string }[];
@@ -49,6 +71,39 @@ export const preferenceFields = {
     defaultValue: () => false,
     browserKey: 'hister-expanded-snippets',
   },
+  useSemanticSearch: {
+    kind: 'boolean',
+    label: 'Use semantic search',
+    group: 'search',
+    capability: semanticSearch,
+    defaultValue: () => false,
+    browserKey: 'hister-semantic-on',
+  },
+  similarityThreshold: {
+    kind: 'number',
+    label: 'Similarity threshold',
+    group: 'search',
+    capability: semanticSearch,
+    enabledBy: 'useSemanticSearch',
+    min: 0,
+    max: 1,
+    step: 0.002,
+    defaultAtMin: true,
+    defaultValue: (config) => config?.similarityThreshold ?? 0.1,
+    browserKey: 'hister-semantic-threshold',
+  },
+  semanticWeight: {
+    kind: 'number',
+    label: 'Semantic weight',
+    group: 'search',
+    capability: semanticSearch,
+    enabledBy: 'useSemanticSearch',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    defaultValue: (config) => config?.semanticWeight ?? 0.4,
+    browserKey: 'hister-semantic-weight',
+  },
   theme: {
     kind: 'choice',
     label: 'Theme',
@@ -65,7 +120,9 @@ export const preferenceFields = {
 export type PreferenceKey = keyof typeof preferenceFields;
 type FieldValue<F extends PreferenceField> = F extends { kind: 'choice' }
   ? F['options'][number]['value']
-  : boolean;
+  : F extends { kind: 'number' }
+    ? number
+    : boolean;
 export type PreferenceValue<K extends PreferenceKey = PreferenceKey> = FieldValue<
   (typeof preferenceFields)[K]
 >;
@@ -75,9 +132,19 @@ export function isPreferenceValue<K extends PreferenceKey>(
   value: unknown,
 ): value is PreferenceValue<K> {
   const field = preferenceFields[key];
-  return field.kind === 'boolean'
-    ? typeof value === 'boolean'
-    : field.options.some((option) => option.value === value);
+  switch (field.kind) {
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'number':
+      return (
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value <= field.max &&
+        ('defaultAtMin' in field ? value > field.min : value >= field.min)
+      );
+    case 'choice':
+      return field.options.some((option) => option.value === value);
+  }
 }
 
 /** A patch may reset any known preference to its inherited value with null. */
@@ -90,10 +157,16 @@ export function isPreferenceChange(key: string, value: unknown): value is Prefer
 
 export const preferenceKeys = Object.keys(preferenceFields) as PreferenceKey[];
 
+export function preferenceCapability(key: PreferenceKey) {
+  const field = preferenceFields[key];
+  return 'capability' in field ? field.capability : undefined;
+}
+
 export function preferenceValueLabel(key: PreferenceKey, value: PreferenceValue | null) {
   if (value === null) return 'Use instance default';
   const field = preferenceFields[key];
   if (field.kind === 'boolean') return value ? 'on' : 'off';
+  if (field.kind === 'number') return String(value);
   return field.options.find((option) => option.value === value)?.label;
 }
 

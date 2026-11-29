@@ -126,6 +126,23 @@ func TestPublicModeConfigResponse(t *testing.T) {
 	}
 }
 
+func TestServeConfigPreservesZeroSemanticDefaults(t *testing.T) {
+	cfg := config.CreateDefaultConfig()
+	cfg.SemanticSearch.SimilarityThreshold = 0
+	cfg.SemanticSearch.SemanticWeight = 0
+	rec := httptest.NewRecorder()
+	serveConfig(&webContext{Request: httptest.NewRequest(http.MethodGet, "/api/config", nil), Response: rec, Config: cfg})
+	var response map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"similarityThreshold", "semanticWeight"} {
+		if string(response[key]) != "0" {
+			t.Errorf("%s = %s, want 0", key, response[key])
+		}
+	}
+}
+
 func TestServeConfigShowSuggestions(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		t.Run(fmt.Sprint(enabled), func(t *testing.T) {

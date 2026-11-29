@@ -9,6 +9,34 @@
   const field = $derived(preferenceFields[preferenceKey]);
   const preference = $derived(preferences.read(preferenceKey));
   const defaultLabel = $derived(preferenceValueLabel(preferenceKey, preference.defaultValue));
+  const disabled = $derived(!preferences.canEdit(preferenceKey));
+  let draft = $state<number>();
+  let keyHeld = false;
+  const rangeValue = $derived(
+    draft ??
+      ('defaultAtMin' in field && !preference.overridden ? field.min : Number(preference.value)),
+  );
+  const rangeLabel = $derived(
+    'defaultAtMin' in field && rangeValue === field.min
+      ? 'Use instance default'
+      : String(rangeValue),
+  );
+
+  $effect(() => {
+    if (disabled) {
+      keyHeld = false;
+      draft = undefined;
+    }
+  });
+
+  function commitRange() {
+    keyHeld = false;
+    if (!disabled && draft !== undefined) {
+      if ('defaultAtMin' in field && draft === field.min) preferences.reset(preferenceKey);
+      else preferences.set(preferenceKey, draft);
+    }
+    draft = undefined;
+  }
 
   function keepControlKeys(event: KeyboardEvent) {
     if (event.key !== 'Escape') event.stopPropagation();
@@ -17,25 +45,56 @@
 
 <label
   class="font-inter text-text-brand-secondary flex min-h-8 cursor-pointer items-center gap-2 text-xs"
+  class:flex-col={field.kind === 'number'}
 >
   {#if field.kind === 'boolean'}
     <input
       type="checkbox"
       checked={preference.value === true}
       aria-describedby={sourceId}
-      disabled={!preferences.editable}
+      {disabled}
       onchange={(event) => preferences.set(preferenceKey, event.currentTarget.checked)}
       onkeydown={keepControlKeys}
       class="accent-nogon-indigo size-4 cursor-pointer"
     />
     {field.label}
-  {:else}
+  {:else if field.kind === 'number'}
+    <span class="flex w-full justify-between gap-2">
+      {field.label}
+      <span class="font-fira text-nogon-indigo" aria-hidden="true">{rangeLabel}</span>
+    </span>
+    <input
+      type="range"
+      min={field.min}
+      max={field.max}
+      step={field.step}
+      value={rangeValue}
+      aria-label={field.label}
+      aria-valuetext={rangeLabel}
+      aria-describedby={sourceId}
+      {disabled}
+      oninput={(event) => (draft = event.currentTarget.valueAsNumber)}
+      onchange={() => {
+        if (!keyHeld) commitRange();
+      }}
+      onkeydown={(event) => {
+        keepControlKeys(event);
+        keyHeld = true;
+      }}
+      onkeyup={commitRange}
+      onblur={() => {
+        if (keyHeld) commitRange();
+      }}
+      onpointercancel={() => (draft = undefined)}
+      class="accent-nogon-indigo w-full disabled:opacity-50"
+    />
+  {:else if field.kind === 'choice'}
     {field.label}
     <select
       class="border-brutal-border bg-card-surface text-text-brand rounded-sm border px-2 py-1.5 text-sm"
       value={preference.overridden ? preference.value : ''}
       aria-describedby={sourceId}
-      disabled={!preferences.editable}
+      {disabled}
       onchange={(event) => preferences.select(preferenceKey, event.currentTarget.value)}
       onkeydown={keepControlKeys}
     >
@@ -49,7 +108,7 @@
 <p id={sourceId} class="font-inter text-text-brand-muted text-xs">
   {preference.overridden ? 'Your choice. ' : ''}Instance default ({defaultLabel})
 </p>
-{#if preference.overridden && field.kind === 'boolean'}
+{#if preference.overridden && field.kind !== 'choice'}
   <Button
     variant="link"
     size="sm"

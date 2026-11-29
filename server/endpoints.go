@@ -433,8 +433,8 @@ func serveConfig(c *webContext) {
 		Username             string                    `json:"username,omitempty"`
 		UserID               uint                      `json:"userId,omitempty"`
 		SemanticEnabled      bool                      `json:"semanticEnabled"`
-		SemanticWeight       float64                   `json:"semanticWeight,omitempty"`
-		SimilarityThreshold  float64                   `json:"similarityThreshold,omitempty"`
+		SemanticWeight       float64                   `json:"semanticWeight"`
+		SimilarityThreshold  float64                   `json:"similarityThreshold"`
 		OAuthProviders       []string                  `json:"oauthProviders,omitempty"`
 		OAuthOnly            bool                      `json:"oauthOnly,omitempty"`
 		DisablePreviews      bool                      `json:"disablePreviews,omitempty"`

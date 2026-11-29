@@ -36,12 +36,15 @@ type EndpointArg struct {
 // JSONSchemaField represents a single field in a JSON request body schema.
 // Fields may be nested to describe object and array element types.
 type JSONSchemaField struct {
-	Name        string             `json:"name"`
-	Type        string             `json:"type"`
-	Required    bool               `json:"required"`
-	Description string             `json:"description"`
-	Enum        []string           `json:"enum,omitempty"`
-	Fields      []*JSONSchemaField `json:"fields,omitempty"`
+	Name             string             `json:"name"`
+	Type             string             `json:"type"`
+	Required         bool               `json:"required"`
+	Description      string             `json:"description"`
+	Enum             []string           `json:"enum,omitempty"`
+	Minimum          *float64           `json:"minimum,omitempty"`
+	ExclusiveMinimum *float64           `json:"exclusiveMinimum,omitempty"`
+	Maximum          *float64           `json:"maximum,omitempty"`
+	Fields           []*JSONSchemaField `json:"fields,omitempty"`
 }
 
 // Endpoint represents an API endpoint definition.

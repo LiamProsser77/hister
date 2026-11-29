@@ -13,6 +13,250 @@ test('the personal preference catalog accepts the shared patch examples', () => 
   }
 });
 
+async function mockSemanticResults(page: Page) {
+  const queries: { text: string; semantic_enabled: boolean; semantic_threshold: number }[] = [];
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage((message) => {
+      const query = JSON.parse(String(message));
+      queries.push(query);
+      const keyword = { id: 'one', title: 'Keyword match', url: original, score: 10 };
+      const similar = { id: 'two', title: 'Similar match', url: original + '/similar' };
+      socket.send(
+        JSON.stringify({
+          documents: [keyword],
+          semantic_hits: query.semantic_enabled
+            ? [{ doc_id: 'two', similarity: 1, document: similar }]
+            : [],
+          total: 1,
+        }),
+      );
+    });
+  });
+  return queries;
+}
+
+test('semantic search honors legacy browser choices and shares changes with an open search', async ({
+  page,
+  context,
+}) => {
+  const config = { semanticEnabled: true, similarityThreshold: 0.34, semanticWeight: 0.8 };
+  await mockAPI(page, { config });
+  const queries = await mockSemanticResults(page);
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('hister-semantic-on', 'true');
+    localStorage.setItem('hister-semantic-threshold', '0');
+    localStorage.setItem('hister-semantic-weight', '0');
+  });
+  await page.goto('/?q=article');
+  const titles = page.locator('[data-result-link]');
+  await expect(titles).toHaveText(['Keyword match', 'Similar match']);
+  expect(queries.map((q) => q.semantic_threshold)).toEqual([0.34]);
+
+  const personal = await context.newPage();
+  await mockAPI(personal, { config });
+  await personal.goto('/preferences');
+  const enabled = personal.getByRole('checkbox', { name: 'Use semantic search' });
+  const threshold = personal.getByRole('slider', { name: 'Similarity threshold', exact: true });
+  const weight = personal.getByRole('slider', { name: 'Semantic weight', exact: true });
+  await expect(enabled).toBeChecked();
+  await expect(threshold).toHaveAccessibleDescription('Instance default (0.34)');
+  await expect(weight).toHaveValue('0');
+  await weight.press('End');
+  await expect(titles).toHaveText(['Similar match', 'Keyword match']);
+  await threshold.press('End');
+  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.34, 1]);
+  await threshold.press('Home');
+  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.34, 1, 0.34]);
+  expect(
+    await personal.evaluate(() => localStorage.getItem('hister-semantic-threshold')),
+  ).toBeNull();
+
+  await page.getByRole('button', { name: 'Toggle semantic search' }).click();
+  await expect(enabled).not.toBeChecked();
+  await expect(weight).toBeDisabled();
+  await expect(titles).toHaveText(['Keyword match']);
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Use semantic search' }).check();
+  await expect(enabled).toBeChecked();
+  await expect(titles).toHaveText(['Similar match', 'Keyword match']);
+});
+
+test('account semantic search waits for its choices and saves once per slider adjustment', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    config: {
+      authMode: 'user',
+      userId: 7,
+      username: 'alice',
+      semanticEnabled: true,
+      similarityThreshold: 0,
+      semanticWeight: 0,
+    },
+  });
+  const queries = await mockSemanticResults(page);
+  const release = Promise.withResolvers<void>();
+  const patches: unknown[] = [];
+  const saved: Record<string, unknown> = { useSemanticSearch: true, similarityThreshold: 0.75 };
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'GET') await release.promise;
+    else {
+      const { changes } = route.request().postDataJSON();
+      patches.push(changes);
+      for (const [k, v] of Object.entries(changes)) {
+        if (v === null) delete saved[k];
+        else saved[k] = v;
+      }
+    }
+    await route.fulfill({
+      json: { user_id: 7, revision: String(patches.length), overrides: saved },
+    });
+  });
+  await page.goto('/?q=article');
+  const toggle = page.getByRole('button', { name: 'Toggle semantic search' });
+  try {
+    await expect(toggle).toBeDisabled();
+    await page.getByRole('searchbox').fill('article notes');
+    await expect(page.getByRole('searchbox')).toHaveValue('article notes');
+    expect(queries).toEqual([]);
+  } finally {
+    release.resolve();
+  }
+  const titles = page.locator('[data-result-link]');
+  await expect(titles).toHaveText(['Keyword match', 'Similar match']);
+  expect(queries).toEqual([
+    expect.objectContaining({
+      text: 'article notes',
+      semantic_enabled: true,
+      semantic_threshold: 0.75,
+    }),
+  ]);
+
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  const weight = page.getByRole('slider', { name: 'Semantic weight', exact: true });
+  await expect(weight).toHaveAccessibleDescription('Instance default (0)');
+  await weight.scrollIntoViewIfNeeded();
+  const box = (await weight.boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 6 });
+  await expect(weight).toHaveValue('1');
+  expect(patches).toEqual([]);
+  await page.mouse.up();
+  await expect(titles).toHaveText(['Similar match', 'Keyword match']);
+  await expect.poll(() => patches).toEqual([{ semanticWeight: 1 }]);
+
+  const threshold = page.getByRole('slider', { name: 'Similarity threshold', exact: true });
+  await threshold.focus();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await expect(threshold).toHaveValue('0.756');
+  expect(patches).toEqual([{ semanticWeight: 1 }]);
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(() => patches).toEqual([{ semanticWeight: 1 }, { similarityThreshold: 0.756 }]);
+  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.75, 0.756]);
+  await threshold.press('Home');
+  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.75, 0.756, 0]);
+  await expect(threshold).toHaveAttribute('aria-valuetext', 'Use instance default');
+  expect(patches.at(-1)).toEqual({ similarityThreshold: null });
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith('hister-semantic-')),
+    ),
+  ).toEqual([]);
+});
+
+test('semantic preferences explain an unavailable instance and retain its saved choices', async ({
+  page,
+}) => {
+  const config = { semanticEnabled: false, semanticWeight: 0.7, similarityThreshold: 0.2 };
+  await mockAPI(page, { config });
+  const queries = await mockSemanticResults(page);
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('hister-semantic-on', 'true');
+    localStorage.setItem('hister-semantic-weight', '0.35');
+  });
+  await page.reload();
+  const enabled = page.getByRole('checkbox', { name: 'Use semantic search' });
+  const weight = page.getByRole('slider', { name: 'Semantic weight', exact: true });
+  await expect(page.getByText('Semantic search is unavailable on this instance.')).toBeVisible();
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).toBeChecked();
+  await expect(weight).toBeDisabled();
+  await expect(weight).toHaveValue('0.35');
+  await page.goto('/?q=example');
+  await expect(page.locator('[data-result-link]')).toHaveText(['Keyword match']);
+  expect(queries[0].semantic_enabled).toBe(false);
+  await expect(page.getByRole('button', { name: 'Toggle semantic search' })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('hister-semantic-threshold'))).toBeNull();
+  config.semanticEnabled = true;
+  await page.goto('/preferences');
+  await expect(enabled).toBeEnabled();
+  await expect(enabled).toBeChecked();
+  await expect(weight).toBeEnabled();
+  await expect(weight).toHaveValue('0.35');
+});
+
+test('an unfinished semantic slider edit belongs to the account that started it', async ({
+  page,
+}) => {
+  const config = { authMode: 'user', userId: 7, username: 'alice', semanticEnabled: true };
+  await mockAPI(page, { config });
+  const patches: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') patches.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        user_id: config.userId,
+        revision: config.username,
+        overrides: { useSemanticSearch: true, semanticWeight: config.userId === 7 ? 0.2 : 0.8 },
+      },
+    });
+  });
+  await page.goto('/preferences');
+  const slider = page.getByRole('slider', { name: 'Semantic weight', exact: true });
+  await expect(slider).toHaveValue('0.2');
+  await slider.focus();
+  await page.keyboard.down('ArrowRight');
+  await expect(slider).toHaveValue('0.25');
+  Object.assign(config, { userId: 8, username: 'bob' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Saved to your account, bob')).toBeVisible();
+  await expect(slider).toHaveValue('0.8');
+  await page.keyboard.up('ArrowRight');
+  expect(patches).toEqual([]);
+});
+
+test('opening semantic controls leaves missing and malformed browser choices untouched', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    config: { semanticEnabled: true, similarityThreshold: 0, semanticWeight: 0.45 },
+  });
+  await page.goto('/preferences');
+  await page.evaluate(() => localStorage.setItem('hister-semantic-weight', 'invalid'));
+  await page.goto('/?q=article');
+  await expect(page.locator('[data-result]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await expect(
+    page.getByRole('slider', { name: 'Semantic weight', exact: true }),
+  ).toHaveAccessibleDescription('Instance default (0.45)');
+  await expect(
+    page.getByRole('slider', { name: 'Similarity threshold', exact: true }),
+  ).toHaveAccessibleDescription('Instance default (0)');
+  await expect(page.getByRole('checkbox', { name: 'Use semantic search' })).not.toBeChecked();
+  expect(
+    await page.evaluate(() =>
+      ['hister-semantic-on', 'hister-semantic-threshold', 'hister-semantic-weight'].map((key) =>
+        localStorage.getItem(key),
+      ),
+    ),
+  ).toEqual([null, null, 'invalid']);
+});
+
 async function mockResultLinks(page: Page, config: Record<string, unknown>) {
   await mockAPI(page, {
     config: { hotkeys: { enter: 'open_result', 'alt+enter': 'open_result_in_new_tab' }, ...config },

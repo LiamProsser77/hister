@@ -110,9 +110,6 @@
     subtitle: string;
     searchUrl: string;
     hotkeys: Record<string, string>;
-    semanticEnabled: boolean;
-    similarityThreshold: number;
-    semanticWeight: number;
     authenticated: boolean;
     public: boolean;
     canWrite: boolean;
@@ -146,9 +143,6 @@
     subtitle: 'Your own search engine',
     searchUrl: '',
     hotkeys: {},
-    semanticEnabled: false,
-    similarityThreshold: 0.5,
-    semanticWeight: 0.4,
     authenticated: true,
     public: false,
     canWrite: true,
@@ -219,21 +213,19 @@
 
   let resultsShown = $state(false);
 
-  function storedSemanticValue(key: string): number | undefined {
-    const stored = localStorage.getItem(key);
-    if (!stored?.trim()) return undefined;
-    const value = Number(stored);
-    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
-  }
-
-  const savedSimilarityThreshold = storedSemanticValue('hister-semantic-threshold');
-  const savedSemanticWeight = storedSemanticValue('hister-semantic-weight');
-  // Wait for server defaults before persisting settings that have not been saved yet.
-  let semanticSettingsReady = $state(false);
-  let semanticOn = $state(localStorage.getItem('hister-semantic-on') === 'true');
-  let similarityThreshold = $state(savedSimilarityThreshold ?? 0.5);
-  let semanticWeight = $state(savedSemanticWeight ?? 0.4);
-  const currentSearchMessage = $derived(JSON.stringify(buildSearchQuery(query, searchQueryOpts())));
+  const semanticAvailable = $derived(preferences.read('useSemanticSearch').available);
+  const useSemanticSearch = preferences.observeValue('useSemanticSearch');
+  const similarityThreshold = preferences.observeValue('similarityThreshold');
+  const semanticWeight = preferences.observeValue('semanticWeight');
+  const semanticOn = $derived(semanticAvailable && useSemanticSearch() === true);
+  const currentSearchMessage = $derived.by(() => {
+    if (
+      semanticAvailable &&
+      (useSemanticSearch() === undefined || (semanticOn && similarityThreshold() === undefined))
+    )
+      return null;
+    return JSON.stringify(buildSearchQuery(query, searchQueryOpts()));
+  });
   const searchPending = $derived(
     !!query && (searchInProgress || currentSearchMessage !== completedSearchMessage),
   );
@@ -449,8 +441,8 @@
 
   const mergedResults = $derived(
     mergeSearchResults(lastResults?.documents ?? [], lastResults?.semantic_hits, {
-      semanticEnabled: semanticOn && config.semanticEnabled,
-      weight: semanticWeight,
+      semanticEnabled: semanticOn,
+      weight: semanticWeight() ?? 0,
       sort: currentSort,
       userId: getUserId(),
     }),
@@ -480,9 +472,7 @@
     ),
   );
   const panelSearchScore = $derived(
-    config.semanticEnabled && semanticOn && !panelResult?.isPinned
-      ? panelResult?.finalScore
-      : undefined,
+    semanticOn && !panelResult?.isPinned ? panelResult?.finalScore : undefined,
   );
 
   // Faceted navigation — lazy fetch on dropdown open
@@ -701,7 +691,6 @@
       onOpen: () => {
         connected = true;
         connectionState = 'connected';
-        if (query) sendQuery(query);
       },
       onMessage: renderResults,
       onClose: () => {
@@ -736,17 +725,17 @@
 
   function searchQueryOpts(pageKey = ''): SearchQueryOptions {
     return {
-      semantic: { enabled: semanticOn && config.semanticEnabled, threshold: similarityThreshold },
+      semantic: { enabled: semanticOn, threshold: semanticOn ? (similarityThreshold() ?? 0) : 0 },
       pageKey,
       limit: RESULTS_PER_PAGE,
     };
   }
 
-  function sendQuery(q: string) {
+  function sendQuery() {
+    if (currentSearchMessage === null) return;
     searchInProgress = true;
     pendingPageRequest = 0;
-    latestSearchRequest =
-      wsManager?.send(JSON.stringify(buildSearchQuery(q, searchQueryOpts()))) ?? 0;
+    latestSearchRequest = wsManager?.send(currentSearchMessage) ?? 0;
   }
 
   function loadMoreResults() {
@@ -814,7 +803,7 @@
       const params = new URLSearchParams(window.location.search);
       query = queryFromSearchParams(params);
       lastPushedEmpty = !query;
-      if (query && connected) sendQuery(query);
+      if (query && connected) sendQuery();
       if (!query) {
         autocomplete = '';
         lastResults = null;
@@ -949,7 +938,7 @@
       return;
     }
     // Refresh because semantic and history matches may fall outside the deleted query.
-    if (connected) sendQuery(query);
+    if (connected) sendQuery();
     else removeMatchingResults(() => true);
   }
 
@@ -1119,7 +1108,7 @@
     if (e) e.preventDefault();
     if (isInputFocus && autocomplete && query !== autocomplete) {
       query = autocomplete;
-      sendQuery(query);
+      sendQuery();
     } else {
       return true;
     }
@@ -1480,7 +1469,7 @@
   });
   $effect(() => {
     if (query && connected) {
-      sendQuery(query);
+      sendQuery();
       localStorage.setItem('lastQuery', query);
     }
   });
@@ -1494,21 +1483,6 @@
       lastResults = null;
     }
   });
-  // Persist and react to semantic setting changes.
-  $effect(() => {
-    localStorage.setItem('hister-semantic-on', String(semanticOn));
-    if (query && connected) sendQuery(query);
-  });
-  $effect(() => {
-    if (!semanticSettingsReady) return;
-    localStorage.setItem('hister-semantic-threshold', String(similarityThreshold));
-    if (query && connected) sendQuery(query);
-  });
-  $effect(() => {
-    if (!semanticSettingsReady) return;
-    localStorage.setItem('hister-semantic-weight', String(semanticWeight));
-  });
-
   $effect(() => {
     if (lastResults && !searchPending && !hasResults && previewState.fullscreen)
       previewState.exitFullscreen();
@@ -1564,9 +1538,6 @@
         subtitle: appConfig.subtitle ?? 'Your own search engine',
         searchUrl: appConfig.searchUrl,
         hotkeys: appConfig.hotkeys,
-        semanticEnabled: appConfig.semanticEnabled ?? false,
-        similarityThreshold: appConfig.similarityThreshold ?? 0.1,
-        semanticWeight: appConfig.semanticWeight ?? 0.4,
         authenticated: appConfig.authenticated,
         public: appConfig.public,
         canWrite: appConfig.canWrite,
@@ -1574,12 +1545,6 @@
         search: appConfig.search,
       };
       disablePreviews = (appConfig as any).disablePreviews ?? false;
-      if (config.semanticEnabled) {
-        // Apply server defaults only when the user has not yet customised these.
-        similarityThreshold = savedSimilarityThreshold ?? config.similarityThreshold;
-        semanticWeight = savedSemanticWeight ?? config.semanticWeight;
-        semanticSettingsReady = true;
-      }
       if (
         !config.canWrite &&
         currentTip.some((part) => part.type === 'link' && part.href.endsWith('/rules'))
@@ -1838,22 +1803,26 @@
           onkeydown={handleQueryInputKeydown}
           class="font-inter text-text-brand placeholder:text-text-brand-muted h-full flex-1 border-0 bg-transparent p-0 text-lg font-medium shadow-none focus-visible:ring-0 md:text-2xl"
         />
-        {#if config.semanticEnabled}
+        {#if semanticAvailable}
           <Tooltip.Provider delayDuration={0}>
             <Tooltip.Root>
               <Tooltip.Trigger>
-                <button
-                  type="button"
-                  onclick={() => (semanticOn = !semanticOn)}
-                  class="flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-xs font-semibold transition-colors {semanticOn
-                    ? 'text-nogon-indigo'
-                    : 'text-text-brand-muted hover:text-nogon-indigo'}"
-                  aria-pressed={semanticOn}
-                  aria-label="Toggle semantic search"
-                >
-                  <Sparkles class="size-3.5" />
-                  <span class="hidden md:inline">Semantic</span>
-                </button>
+                {#snippet child({ props })}
+                  <button
+                    {...props}
+                    type="button"
+                    disabled={!preferences.canEdit('useSemanticSearch')}
+                    onclick={() => preferences.set('useSemanticSearch', !semanticOn)}
+                    class="flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-xs font-semibold transition-colors {semanticOn
+                      ? 'text-nogon-indigo'
+                      : 'text-text-brand-muted hover:text-nogon-indigo'}"
+                    aria-pressed={semanticOn}
+                    aria-label="Toggle semantic search"
+                  >
+                    <Sparkles class="size-3.5" />
+                    <span class="hidden md:inline">Semantic</span>
+                  </button>
+                {/snippet}
               </Tooltip.Trigger>
               <Tooltip.Portal>
                 <Tooltip.Content>
@@ -2262,69 +2231,6 @@
                         </Button>
                         <Separator class="bg-border-brand-muted" />
                       {/if}
-                      {#if config.semanticEnabled}
-                        <div class="space-y-2">
-                          <p
-                            class="font-inter text-text-brand-muted flex items-center gap-1.5 text-xs font-semibold"
-                          >
-                            <Sparkles class="size-3" />
-                            Semantic Search
-                          </p>
-                          {#if !semanticOn}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="font-inter text-nogon-indigo border-nogon-indigo border-2 text-xs"
-                              onclick={() => (semanticOn = true)}
-                            >
-                              Enable semantic search
-                            </Button>
-                          {/if}
-                          <label
-                            class="font-inter text-text-brand-secondary flex flex-col gap-1 text-xs"
-                          >
-                            <span>
-                              Similarity threshold: <span class="font-fira text-nogon-indigo">
-                                {similarityThreshold.toFixed(2)}
-                              </span>
-                            </span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="1"
-                              step="0.002"
-                              bind:value={similarityThreshold}
-                              disabled={!semanticOn}
-                              onkeydown={(event) => {
-                                if (event.key !== 'Escape') event.stopPropagation();
-                              }}
-                              class="accent-nogon-indigo w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-                          <label
-                            class="font-inter text-text-brand-secondary flex flex-col gap-1 text-xs"
-                          >
-                            <span>
-                              Semantic weight: <span class="font-fira text-nogon-indigo">
-                                {semanticWeight.toFixed(2)}
-                              </span>
-                            </span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="1"
-                              step="0.05"
-                              bind:value={semanticWeight}
-                              disabled={!semanticOn}
-                              onkeydown={(event) => {
-                                if (event.key !== 'Escape') event.stopPropagation();
-                              }}
-                              class="accent-nogon-indigo w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-                        </div>
-                        {#if hasResults}<Separator class="bg-border-brand-muted" />{/if}
-                      {/if}
                       {#if hasResults}
                         <div class="space-y-2">
                           <p
@@ -2578,7 +2484,7 @@
                       pinned={r.isPinned}
                       historyResult={r.isHistoryResult}
                       canWrite={config.canWrite}
-                      onForget={() => sendQuery(query)}
+                      onForget={() => sendQuery()}
                       onDelete={r.isPinned || !config.canWrite
                         ? undefined
                         : () => deleteResult(r.url)}

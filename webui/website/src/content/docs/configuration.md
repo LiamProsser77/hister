@@ -636,7 +636,7 @@ description: 'Explore every configuration section, option, default value, enviro
       name: 'semantic_weight',
       type: 'float',
       defaultValue: '0.4',
-      description: 'Weight applied to semantic scores when merging them with keyword scores. Zero uses keyword results only, while one uses semantic results only.',
+      description: 'Default weight of semantic scores when ranking results. Zero ranks by keyword score. One ranks by semantic similarity.',
     },
   ];
 
@@ -1133,6 +1133,10 @@ Semantic search is **opt-in** and disabled by default. It requires an OpenAI-com
 ### Retrieval
 
 <ConfigReference items={semanticRetrievalOptions} scopes={['server']} />
+
+When your instance provides semantic search, turn on **Use semantic search** in **My preferences**, the search **Actions** menu, or beside the search box. All three controls share your choice. It starts off.
+
+Raise **Similarity threshold** to require a closer match and rerun the current search. Choose **Use instance default** at the left end of the slider to follow the instance threshold. Adjust **Semantic weight** to reorder the results already on screen. Both sliders save when you finish the adjustment.
 
 ### Processing
 

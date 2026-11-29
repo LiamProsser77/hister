@@ -11,8 +11,13 @@ import {
 } from './preferences.js';
 
 function decodeBrowserValue(key: PreferenceKey, raw: string | null) {
-  if (preferenceFields[key].kind === 'boolean') {
+  const kind = preferenceFields[key].kind;
+  if (kind === 'boolean') {
     return raw === 'true' || raw === 'false' ? raw === 'true' : undefined;
+  }
+  if (kind === 'number' && raw?.trim()) {
+    const value = Number(raw);
+    return isPreferenceValue(key, value) ? value : undefined;
   }
   return isPreferenceValue(key, raw) ? raw : undefined;
 }
