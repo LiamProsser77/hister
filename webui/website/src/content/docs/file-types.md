@@ -28,11 +28,11 @@ PDF previews preserve extracted line breaks, indentation, and paragraph spacing.
 
 DOCX previews preserve paragraphs, standard headings, and directly applied bold, italic, and underline formatting. Images, tables, list numbering, and original page layouts are not reproduced. Older DOCX files gain paragraph spacing immediately; import them again to recover formatting, or use `nogon reindex` for watched local files.
 
-Plain text previews preserve line breaks, blank lines, and indentation. Long lines wrap to fit the preview panel.
+Plain text previews preserve line breaks, blank lines, and indentation. By default, long lines wrap to fit the preview panel.
 
-Code language overrides are remembered per document in your browser. Preview preferences
-are also stored in the browser. Large files and very long lines use plain text without
-highlighting or line numbers. Copying preserves the original whitespace and excludes line numbers.
+Change **Highlight code**, **Wrap lines**, or **Show line numbers** in a code preview or under **Previews** in **My preferences**. Guests save these choices in their browser. If you sign in to a personal account, the choices follow you across browsers. The code language you select stays in this browser for that document.
+
+Large files and very long lines open as plain text and still support line wrapping. Highlighting and line numbers resume on smaller files according to your preferences. **Copy code** always preserves the original whitespace and excludes the displayed line numbers.
 
 Watched HTML files use the same extractor chain as browser submissions, including Readability and structured metadata extraction, before language detection. Their original HTML is kept for previews, and their file identity is preserved even when the page contains a canonical URL. Run `nogon reindex` after upgrading to extract text and correct language detection for previously indexed local HTML files. Existing remote HTML snapshots must be imported again from the source files.
 

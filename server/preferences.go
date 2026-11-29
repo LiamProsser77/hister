@@ -29,6 +29,9 @@ var preferenceFields = []*JSONSchemaField{
 	{Name: "openSearchPanel", Type: "boolean", Description: "Open the desktop preview panel in Search by default."},
 	{Name: "openHistoryPanel", Type: "boolean", Description: "Open the desktop preview panel in History by default."},
 	{Name: "expandDocumentDetails", Type: "boolean", Description: "Expand document details in previews."},
+	{Name: "highlightCode", Type: "boolean", Description: "Highlight syntax in code previews."},
+	{Name: "wrapCodeLines", Type: "boolean", Description: "Wrap long lines in code previews."},
+	{Name: "showLineNumbers", Type: "boolean", Description: "Show line numbers in code previews."},
 	{Name: "theme", Type: "string", Enum: []string{"system", "light", "dark"}, Description: "Use the device theme (system), light, or dark."},
 }
 

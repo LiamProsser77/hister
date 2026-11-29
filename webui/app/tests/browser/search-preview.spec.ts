@@ -164,9 +164,9 @@ test('code preview controls stay compact and accessible while scrolling', async 
     await page.goto(path);
     const region = page.getByRole('region', { name: 'Code preview' });
     const language = region.getByRole('combobox', { name: 'Code language' });
-    const highlight = region.getByRole('checkbox', { name: 'Highlight syntax' });
+    const highlight = region.getByRole('checkbox', { name: 'Highlight code' });
     const wrap = region.getByRole('checkbox', { name: 'Wrap lines' });
-    const numbers = region.getByRole('checkbox', { name: 'Line numbers' });
+    const numbers = region.getByRole('checkbox', { name: 'Show line numbers' });
     const copy = region.getByRole('button', { name: 'Copy code' });
     const viewport = page.locator('.preview-panel [data-slot="scroll-area-viewport"]');
     await expect(language).toBeVisible();
@@ -227,7 +227,7 @@ test('code previews copy original source independently of display options', asyn
   const region = page.getByRole('region', { name: 'Code preview' });
   const copy = region.getByRole('button', { name: 'Copy code' });
   await expect(region.locator('.code-token').first()).toBeVisible();
-  await region.getByRole('checkbox', { name: 'Line numbers' }).check();
+  await region.getByRole('checkbox', { name: 'Show line numbers' }).check();
   for (const wrap of [true, false]) {
     await region.getByRole('checkbox', { name: 'Wrap lines' }).setChecked(wrap);
     await page.evaluate(() => navigator.clipboard.writeText('previous clipboard content'));
@@ -302,7 +302,7 @@ test('code previews remember language overrides per document and display prefere
   await expect(language).toHaveValue('javascript');
   await expect(code.locator('.code-token').first()).toBeVisible();
   await region.getByRole('checkbox', { name: 'Wrap lines' }).uncheck();
-  await region.getByRole('checkbox', { name: 'Line numbers' }).check();
+  await region.getByRole('checkbox', { name: 'Show line numbers' }).check();
   await expect(region.locator('pre')).toHaveCSS('white-space', 'pre');
   await expect(region.locator('[data-line-number="2"]')).toBeVisible();
   expect(
@@ -318,13 +318,13 @@ test('code previews remember language overrides per document and display prefere
   );
   for (const { height, expected } of heights) expect(height).toBeCloseTo(expected, 0);
   await expect(code).toHaveJSProperty('textContent', source);
-  await region.getByRole('checkbox', { name: 'Highlight syntax' }).uncheck();
+  await region.getByRole('checkbox', { name: 'Highlight code' }).uncheck();
   await expect(code.locator('.code-token')).toHaveCount(0);
   await page.reload();
-  await expect(region.getByRole('checkbox', { name: 'Highlight syntax' })).not.toBeChecked();
+  await expect(region.getByRole('checkbox', { name: 'Highlight code' })).not.toBeChecked();
   await expect(region.getByRole('checkbox', { name: 'Wrap lines' })).not.toBeChecked();
-  await expect(region.getByRole('checkbox', { name: 'Line numbers' })).toBeChecked();
-  await region.getByRole('checkbox', { name: 'Highlight syntax' }).check();
+  await expect(region.getByRole('checkbox', { name: 'Show line numbers' })).toBeChecked();
+  await region.getByRole('checkbox', { name: 'Highlight code' }).check();
   await language.selectOption('plaintext');
   await expect(code.locator('.code-token')).toHaveCount(0);
   await page.reload();
@@ -336,6 +336,114 @@ test('code previews remember language overrides per document and display prefere
   await language.selectOption('auto');
   await page.reload();
   await expect(language).toHaveValue('auto');
+});
+
+test('legacy code display choices stay in sync between a guest preview and My preferences', async ({
+  page,
+  context,
+}) => {
+  // Direct file links still offer code display options when the instance hides preview panels.
+  const config = { disablePreviews: true };
+  await mockAPI(page, { config });
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('hister-code-highlight', 'false');
+    localStorage.setItem('hister-code-wrap', 'false');
+    localStorage.setItem('hister-code-numbers', 'true');
+  });
+  await page.reload();
+  const personal = page.getByRole('region', { name: 'Previews', exact: true });
+  const highlight = personal.getByRole('checkbox', { name: 'Highlight code' });
+  const numbers = personal.getByRole('checkbox', { name: 'Show line numbers' });
+  await expect(highlight).toBeEnabled();
+  await expect(highlight).not.toBeChecked();
+  await expect(numbers).toBeChecked();
+  const tab = await context.newPage();
+  await mockAPI(tab, { config });
+  await tab.route('**/api/preview?*', (route) =>
+    route.fulfill({
+      json: {
+        template: 'code',
+        content: JSON.stringify({ text: 'const n = 1;\n', syntax: 'javascript' }),
+      },
+    }),
+  );
+  await tab.goto(previewPath('file:///notes/source.js'));
+  const region = tab.getByRole('region', { name: 'Code preview' });
+  await expect(region.locator('[data-line-number="1"]')).toBeVisible();
+  await expect(region.locator('pre')).toHaveCSS('white-space', 'pre');
+  await expect(region.locator('.code-token')).toHaveCount(0);
+  await highlight.check();
+  await expect(region.locator('.code-token').first()).toBeVisible();
+  await personal.getByRole('button', { name: 'Use default for Wrap lines' }).click();
+  await expect(region.locator('pre')).toHaveCSS('white-space', 'pre-wrap');
+  await region.getByRole('checkbox', { name: 'Show line numbers' }).uncheck();
+  await expect(numbers).not.toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem('hister-code-numbers'))).toBe('false');
+});
+
+test('code previews share account display choices with My preferences and keep language local', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: previewAccount });
+  const patches = await mockAccountChoices(page, {
+    highlightCode: false,
+    wrapCodeLines: false,
+    showLineNumbers: true,
+  });
+  const source = 'const value = 42;\nconsole.log(value);';
+  let text = source;
+  await page.route('**/api/preview?*', (route) =>
+    route.fulfill({
+      json: { template: 'code', content: JSON.stringify({ text, syntax: 'javascript' }) },
+    }),
+  );
+  const path = previewPath('file:///notes/source.js');
+  await page.goto(path);
+  const region = page.getByRole('region', { name: 'Code preview' });
+  const language = region.getByRole('combobox', { name: 'Code language' });
+  await expect(region.locator('[data-line-number="2"]')).toBeVisible();
+  await expect(region.locator('pre')).toHaveCSS('white-space', 'pre');
+  await expect(region.locator('.code-token')).toHaveCount(0);
+  await language.selectOption('typescript');
+  expect(patches).toEqual([]);
+  await region.getByRole('checkbox', { name: 'Highlight code' }).check();
+  await expect(region.locator('.code-token').first()).toBeVisible();
+  await expect.poll(() => patches).toEqual([{ highlightCode: true }]);
+
+  await page.goto('/preferences');
+  await expect(page.getByRole('checkbox', { name: 'Highlight code' })).toBeChecked();
+  await page.getByRole('button', { name: 'Use default for Wrap lines' }).click();
+  await expect.poll(() => patches).toEqual([{ highlightCode: true }, { wrapCodeLines: null }]);
+  text = 'x'.repeat(10001);
+  await page.goto(path.replace('document-1', 'document-2'));
+  await expect(region.getByRole('status')).toContainText('Large file.');
+  await expect(language).toHaveValue('auto');
+  await expect(region.getByRole('checkbox', { name: 'Highlight code' })).toBeDisabled();
+  await expect(region.getByRole('checkbox', { name: 'Show line numbers' })).toBeDisabled();
+  await expect(region.locator('[data-line-number], .code-token')).toHaveCount(0);
+  await expect(region.locator('pre')).toHaveCSS('white-space', 'pre-wrap');
+  await region.getByRole('checkbox', { name: 'Wrap lines' }).uncheck();
+  await expect(region.locator('pre')).toHaveCSS('white-space', 'pre');
+  const expectedPatches = [
+    { highlightCode: true },
+    { wrapCodeLines: null },
+    { wrapCodeLines: false },
+  ];
+  await expect.poll(() => patches).toEqual(expectedPatches);
+  text = source;
+  await page.goto(path);
+  await expect(language).toHaveValue('typescript');
+  await expect(region.locator('.code-token').first()).toBeVisible();
+  await expect(region.locator('[data-line-number="2"]')).toBeVisible();
+  expect(patches).toEqual(expectedPatches);
+  expect(
+    await page.evaluate(() =>
+      ['hister-code-highlight', 'hister-code-wrap', 'hister-code-numbers'].map((key) =>
+        localStorage.getItem(key),
+      ),
+    ),
+  ).toEqual([null, null, null]);
 });
 
 test('code previews keep large files complete without highlighting', async ({ page }) => {
@@ -354,7 +462,7 @@ test('code previews keep large files complete without highlighting', async ({ pa
     await expect(region.getByRole('status')).toHaveText('Large file. Showing plain text.');
     await expect(region.locator('pre code')).toHaveJSProperty('textContent', source);
     await expect(region.locator('.code-token')).toHaveCount(0);
-    await expect(region.getByRole('checkbox', { name: 'Line numbers' })).toBeDisabled();
+    await expect(region.getByRole('checkbox', { name: 'Show line numbers' })).toBeDisabled();
   }
 });
 
@@ -796,8 +904,8 @@ test.describe('shared preview navigation', () => {
     });
     await page.reload();
     const group = page.getByRole('region', { name: 'Previews', exact: true });
-    await expect(group.getByText('Previews are disabled on this instance.')).toBeVisible();
-    const controls = group.getByRole('checkbox');
+    await expect(group.getByText('Preview panels are disabled on this instance.')).toBeVisible();
+    const controls = group.getByRole('group', { name: 'Document previews' }).getByRole('checkbox');
     await expect(controls).toHaveCount(3);
     for (const control of await controls.all()) await expect(control).toBeDisabled();
     for (const source of pages) {

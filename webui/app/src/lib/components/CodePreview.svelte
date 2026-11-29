@@ -101,30 +101,16 @@
 <script lang="ts">
   import { Button } from '@nogon/components/ui/button';
   import { Check, Copy } from '@lucide/svelte';
+  import { getPreferences } from '#lib/preferences.svelte.js';
+  import PreferenceField from './PreferenceField.svelte';
 
   let { data, documentKey }: { data: CodePreviewData; documentKey: string } = $props();
 
-  function readPreference(key: string, fallback: string): string {
-    try {
-      return localStorage.getItem(key) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  function savePreference(key: string, value: string) {
-    try {
-      if (value === 'auto') localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
-    } catch {
-      /* The preview also works when browser storage is unavailable. */
-    }
-  }
-
+  const preferences = getPreferences();
+  const highlightCode = preferences.observeValue('highlightCode');
+  const wrapCodeLines = preferences.observeValue('wrapCodeLines');
+  const showLineNumbers = preferences.observeValue('showLineNumbers');
   let selected = $state('auto');
-  let enabled = $state(readPreference('hister-code-highlight', 'true') !== 'false');
-  let wrapLines = $state(readPreference('hister-code-wrap', 'true') !== 'false');
-  let lineNumbers = $state(readPreference('hister-code-numbers', 'false') === 'true');
   let tokens = $state<ThemedToken[][] | null>(null);
   let failed = $state(false);
   let copyState = $state<'idle' | 'copying' | 'copied' | 'error'>('idle');
@@ -142,6 +128,17 @@
       lines.some((line) => line.length > maxLineLength),
   );
   const endings = $derived(large ? [] : (data.text.match(/\r\n|\r|\n/g) ?? []));
+  const numbered = $derived(!large && showLineNumbers() === true);
+
+  function selectLanguage(value: string) {
+    selected = value;
+    try {
+      if (value === 'auto') localStorage.removeItem(languageKey);
+      else localStorage.setItem(languageKey, value);
+    } catch {
+      // Keep the selected language for this preview when storage is unavailable.
+    }
+  }
 
   async function copyCode() {
     copyState = 'copying';
@@ -162,9 +159,14 @@
   });
 
   $effect(() => {
-    const saved = readPreference(languageKey, 'auto');
-    selected =
-      saved === 'plaintext' || syntaxes.some((syntax) => syntax.id === saved) ? saved : 'auto';
+    const key = languageKey;
+    try {
+      const saved = localStorage.getItem(key) ?? 'auto';
+      selected =
+        saved === 'plaintext' || syntaxes.some((syntax) => syntax.id === saved) ? saved : 'auto';
+    } catch {
+      selected = 'auto';
+    }
   });
 
   $effect(() => {
@@ -173,7 +175,7 @@
     tokens = null;
     failed = false;
     let cancelled = false;
-    if (syntax && enabled && !large) {
+    if (syntax && !large && highlightCode()) {
       highlight(text, syntax)
         .then((result) => {
           if (!cancelled) tokens = result;
@@ -199,9 +201,9 @@
       <select
         aria-label="Code language"
         title="Code language"
-        bind:value={selected}
+        value={selected}
         disabled={large}
-        onchange={() => savePreference(languageKey, selected)}
+        onchange={(event) => selectLanguage(event.currentTarget.value)}
         class="bg-card-surface border-border-brand-muted max-w-full border px-2 py-1"
       >
         <option value="auto">Automatic ({detected?.label ?? 'Plain text'})</option>
@@ -211,29 +213,9 @@
         {/each}
       </select>
     </label>
-    <label class="flex items-center gap-1.5 whitespace-nowrap">
-      <input
-        type="checkbox"
-        bind:checked={enabled}
-        disabled={large}
-        onchange={() => savePreference('hister-code-highlight', String(enabled))}
-      /> Highlight syntax
-    </label>
-    <label class="flex items-center gap-1.5 whitespace-nowrap">
-      <input
-        type="checkbox"
-        bind:checked={wrapLines}
-        onchange={() => savePreference('hister-code-wrap', String(wrapLines))}
-      /> Wrap lines
-    </label>
-    <label class="flex items-center gap-1.5 whitespace-nowrap">
-      <input
-        type="checkbox"
-        bind:checked={lineNumbers}
-        disabled={large}
-        onchange={() => savePreference('hister-code-numbers', String(lineNumbers))}
-      /> Line numbers
-    </label>
+    <PreferenceField preferenceKey="highlightCode" compact disabled={large} />
+    <PreferenceField preferenceKey="wrapCodeLines" compact />
+    <PreferenceField preferenceKey="showLineNumbers" compact disabled={large} />
     <Button
       variant="ghost"
       size="sm"
@@ -259,12 +241,12 @@
     </p>{/if}
   <pre
     class="border-border-brand-muted text-text-brand font-fira dark:bg-page-bg m-0 max-w-full overflow-x-auto border bg-white p-3 text-xs leading-normal"
-    class:no-wrap={!wrapLines}
-    class:numbered={lineNumbers && !large}
+    class:no-wrap={wrapCodeLines() === false}
+    class:numbered
     style:--gutter-width={`${String(lines.length).length + 2}ch`}><code
-      >{#if !large && (tokens || lineNumbers)}{#each lines as line, index}<span
+      >{#if !large && (tokens || numbered)}{#each lines as line, index}<span
             class="code-line"
-            data-line-number={lineNumbers ? index + 1 : undefined}
+            data-line-number={numbered ? index + 1 : undefined}
             >{#if tokens}{#each tokens[index] as token}<span
                   class="code-token"
                   style:--code-light={token.htmlStyle?.color}

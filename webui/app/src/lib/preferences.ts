@@ -24,7 +24,7 @@ const semanticSearch: PreferenceCapability = {
 
 const previews: PreferenceCapability = {
   label: 'Document previews',
-  unavailable: 'Previews are disabled on this instance.',
+  unavailable: 'Preview panels are disabled on this instance.',
   available: (config) => config !== null && !config.disablePreviews,
 };
 
@@ -134,6 +134,27 @@ export const preferenceFields = {
     capability: previews,
     defaultValue: () => false,
     browserKey: 'hister-preview-details-open',
+  },
+  highlightCode: {
+    kind: 'boolean',
+    label: 'Highlight code',
+    group: 'previews',
+    defaultValue: () => true,
+    browserKey: 'hister-code-highlight',
+  },
+  wrapCodeLines: {
+    kind: 'boolean',
+    label: 'Wrap lines',
+    group: 'previews',
+    defaultValue: () => true,
+    browserKey: 'hister-code-wrap',
+  },
+  showLineNumbers: {
+    kind: 'boolean',
+    label: 'Show line numbers',
+    group: 'previews',
+    defaultValue: () => false,
+    browserKey: 'hister-code-numbers',
   },
   theme: {
     kind: 'choice',

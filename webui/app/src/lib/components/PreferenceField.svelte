@@ -3,13 +3,17 @@
   import { preferenceFields, preferenceValueLabel, type PreferenceKey } from '#lib/preferences.js';
   import { getPreferences } from '#lib/preferences.svelte.js';
 
-  let { preferenceKey }: { preferenceKey: PreferenceKey } = $props();
+  let {
+    preferenceKey,
+    compact = false,
+    disabled: contextDisabled = false,
+  }: { preferenceKey: PreferenceKey; compact?: boolean; disabled?: boolean } = $props();
   const preferences = getPreferences();
   const sourceId = $props.id();
   const field = $derived(preferenceFields[preferenceKey]);
   const preference = $derived(preferences.read(preferenceKey));
   const defaultLabel = $derived(preferenceValueLabel(preferenceKey, preference.defaultValue));
-  const disabled = $derived(!preferences.canEdit(preferenceKey));
+  const disabled = $derived(contextDisabled || !preferences.canEdit(preferenceKey));
   let draft = $state<number>();
   let keyHeld = false;
   const rangeValue = $derived(
@@ -44,7 +48,9 @@
 </script>
 
 <label
-  class="font-inter text-text-brand-secondary flex min-h-8 cursor-pointer items-center gap-2 text-xs"
+  class={compact
+    ? 'flex cursor-pointer items-center gap-1.5 whitespace-nowrap'
+    : 'font-inter text-text-brand-secondary flex min-h-8 cursor-pointer items-center gap-2 text-xs'}
   class:flex-col={field.kind === 'number'}
 >
   {#if field.kind === 'boolean'}
@@ -105,10 +111,10 @@
     </select>
   {/if}
 </label>
-<p id={sourceId} class="font-inter text-text-brand-muted text-xs">
+<p id={sourceId} class="font-inter text-text-brand-muted text-xs" class:sr-only={compact}>
   {preference.overridden ? 'Your choice. ' : ''}Instance default ({defaultLabel})
 </p>
-{#if preference.overridden && field.kind !== 'choice'}
+{#if !compact && preference.overridden && field.kind !== 'choice'}
   <Button
     variant="link"
     size="sm"
