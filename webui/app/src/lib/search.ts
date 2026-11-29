@@ -3,14 +3,6 @@ interface HotkeyConfig {
   [key: string]: string | boolean | undefined;
 }
 
-interface SearchConfig {
-  wsUrl: string;
-  csrf: string;
-  searchUrl: string;
-  openResultsOnNewTab: boolean;
-  hotkeys: HotkeyConfig;
-}
-
 interface SearchMessage {
   text: string;
   highlight?: string;
@@ -479,7 +471,7 @@ export function parseSearchResults(data: string): SearchResults {
 
 export function openURL(url: string, newWindow: boolean = false): void {
   if (newWindow) {
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener');
     window.focus();
     return;
   }

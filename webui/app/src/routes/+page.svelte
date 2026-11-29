@@ -23,7 +23,7 @@
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
-  import { ResultState } from '#lib/result-state.svelte.js';
+  import { ResultLinks, ResultState } from '#lib/result-state.svelte.js';
   import { mergeSearchResults, removeSearchResults } from '#lib/search-results.js';
   import { showHelp } from '#lib/stores.js';
   import { hotkeyDescriptions } from '#lib/hotkeys.js';
@@ -109,7 +109,6 @@
     title: string;
     subtitle: string;
     searchUrl: string;
-    openResultsOnNewTab: boolean;
     hotkeys: Record<string, string>;
     semanticEnabled: boolean;
     similarityThreshold: number;
@@ -146,7 +145,6 @@
     title: 'Nogon',
     subtitle: 'Your own search engine',
     searchUrl: '',
-    openResultsOnNewTab: false,
     hotkeys: {},
     semanticEnabled: false,
     similarityThreshold: 0.5,
@@ -209,6 +207,7 @@
   let popupHintTitle = $state('');
   let disablePreviews = $state(false);
   const preferences = getPreferences();
+  const resultLinks = new ResultLinks();
   const suggestionsPreference = $derived(preferences.read('showSuggestions'));
   const showSuggestions = $derived(preferences.status !== 'loading' && suggestionsPreference.value);
 
@@ -846,19 +845,13 @@
     if (!isComposing) resultsShown = true;
   }
 
-  function openResult(url: string, title: string, newWindow = false, sourceUrl = url) {
+  function recordResultOpen(url: string, title: string) {
     debouncedURLUpdate.flush();
-    if (config.openResultsOnNewTab) newWindow = true;
-    sendHistoryBeacon(sourceUrl, title, query);
-    openURL(url, newWindow);
-  }
-
-  function sendHistoryBeacon(url: string, title: string, queryStr: string) {
     if (!config.historyEnabled) return;
     const payload = JSON.stringify({
       url,
       title,
-      query: queryStr,
+      query,
       delete: false,
     });
     try {
@@ -1094,8 +1087,9 @@
       highlightIdx
     ];
     if (res) {
-      const href = res.getAttribute('href')!;
-      openResult(href, res.innerText, newWindow, res.dataset.resultLink || href);
+      resultLinks.open(res.href, newWindow, () =>
+        recordResultOpen(res.dataset.resultLink || res.href, res.innerText),
+      );
     }
   }
 
@@ -1569,7 +1563,6 @@
         title: appConfig.title ?? 'Nogon',
         subtitle: appConfig.subtitle ?? 'Your own search engine',
         searchUrl: appConfig.searchUrl,
-        openResultsOnNewTab: appConfig.openResultsOnNewTab,
         hotkeys: appConfig.hotkeys,
         semanticEnabled: appConfig.semanticEnabled ?? false,
         similarityThreshold: appConfig.similarityThreshold ?? 0.1,
@@ -2446,16 +2439,16 @@
                           href={fileResultUrl(r.url, r.id, r.title || '*title*')}
                           class="result-title font-outfit line-clamp-3 min-w-0 flex-1 text-xl leading-tight font-semibold hover:underline md:text-2xl"
                           title={r.title || '*title*'}
-                          target={config.openResultsOnNewTab ? '_blank' : undefined}
-                          onclick={() => {
-                            debouncedURLUpdate.flush();
-                            sendHistoryBeacon(r.url, r.title || '*title*', query);
-                          }}
+                          aria-busy={!resultLinks.target}
+                          class:cursor-progress={!resultLinks.target}
+                          target={resultLinks.target}
+                          rel="noopener"
+                          onclick={(e) =>
+                            resultLinks.follow(e, () =>
+                              recordResultOpen(r.url, r.title || '*title*'),
+                            )}
                           onauxclick={(e) => {
-                            if (e.button === 1) {
-                              debouncedURLUpdate.flush();
-                              sendHistoryBeacon(r.url, r.title || '*title*', query);
-                            }
+                            if (e.button === 1) recordResultOpen(r.url, r.title || '*title*');
                           }}
                         >
                           <ResultFavicon

@@ -105,7 +105,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'bool',
       defaultValue: 'false',
       scopes: ['server'],
-      description: 'Opens search results in a new browser tab instead of the current tab.',
+      description: 'Sets the default for opening Search and History results in a new tab. Each person can change it in My preferences or the search Actions menu.',
     },
     {
       name: 'show_suggestions',
@@ -814,9 +814,11 @@ nogon listen --config /path/to/my/config.yml
 
 ## Settings in the Web Interface
 
-Open **My preferences** from the navigation menu to change your theme, search suggestions, and snippet display. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
+Open **My preferences** from the navigation menu to change your theme, search suggestions, snippet display, and how result links open. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
 
 Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
+
+**Open results in a new tab** applies to result titles and the open result shortcut in both Search and History. To open just one result in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.
 
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
 

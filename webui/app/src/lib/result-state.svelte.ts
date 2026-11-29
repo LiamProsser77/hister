@@ -2,7 +2,9 @@
 
 import { apiFetch, getUserId } from './api';
 import { deleteDocuments, previewDocumentDeletion } from './document-delete';
+import { getPreferences } from './preferences.svelte.js';
 import { fetchRules, saveRuleLists } from './rules';
+import { openURL } from './search';
 import { buildUrlSkipPattern, buildDomainSkipPattern } from '@nogon/components';
 
 interface AddSkipRuleOptions {
@@ -42,6 +44,28 @@ async function deleteSkipRuleDocuments(
   const deleted = await deleteDocuments(query);
   onDeleted();
   return `Skip rule added. ${deleted} matching document${deleted === 1 ? '' : 's'} deleted.`;
+}
+
+/** Resolve the destination tab for both result titles and keyboard shortcuts. */
+export class ResultLinks {
+  private readonly newTab = getPreferences().observeValue('openResultsOnNewTab');
+  readonly target = $derived.by(() => {
+    const newTab = this.newTab();
+    if (newTab === undefined) return undefined;
+    return newTab ? '_blank' : '_self';
+  });
+
+  follow(event: MouseEvent, onOpen: () => void) {
+    if (this.target || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) onOpen();
+    else event.preventDefault();
+  }
+
+  open(url: string, forceNewTab: boolean, beforeOpen?: () => void) {
+    const target = forceNewTab ? '_blank' : this.target;
+    if (!target) return;
+    beforeOpen?.();
+    openURL(url, target === '_blank');
+  }
 }
 
 export class ResultState {

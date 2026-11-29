@@ -35,6 +35,13 @@ export const preferenceFields = {
     defaultValue: (config) => config?.showSuggestions ?? false,
     browserKey: 'hister-show-suggestions',
   },
+  openResultsOnNewTab: {
+    kind: 'boolean',
+    label: 'Open results in a new tab',
+    group: 'search',
+    defaultValue: (config) => config?.openResultsOnNewTab ?? false,
+    browserKey: 'nogon-open-results-in-new-tab',
+  },
   expandSnippets: {
     kind: 'boolean',
     label: 'Always expand snippets',

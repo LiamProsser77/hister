@@ -13,6 +13,136 @@ test('the personal preference catalog accepts the shared patch examples', () => 
   }
 });
 
+async function mockResultLinks(page: Page, config: Record<string, unknown>) {
+  await mockAPI(page, {
+    config: { hotkeys: { enter: 'open_result', 'alt+enter': 'open_result_in_new_tab' }, ...config },
+  });
+  await page.route('**/api/history', (route) =>
+    route.fulfill({
+      json: { documents: [{ url: original, title: preview.title, added: preview.added }] },
+    }),
+  );
+  await page.route('**/api/history/timeline?*', (route) =>
+    route.fulfill({ json: { days: [], older: { key: 'older', to: 0, count: 0 }, months: [] } }),
+  );
+  await page
+    .context()
+    .route(original, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Original article</title>' }),
+    );
+}
+
+async function expectResultInNewTab(page: Page, open: () => Promise<void>) {
+  const source = page.url();
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), open()]);
+  await expect(tab).toHaveURL(original);
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+  await expect(page).toHaveURL(source);
+  await tab.close();
+}
+
+for (const path of ['/?q=article', '/history']) {
+  test(`result links and shortcuts on ${path} follow the browser choice and explicit new tab gestures`, async ({
+    page,
+  }) => {
+    await mockResultLinks(page, { openResultsOnNewTab: true });
+    await page.goto('/preferences');
+    const control = page.getByRole('checkbox', { name: 'Open results in a new tab' });
+    await expect(control).toBeChecked();
+    await control.uncheck();
+
+    await page.goto(path);
+    const result = page.locator('[data-result]').getByRole('link', { name: preview.title });
+    await result.click();
+    await expect(page).toHaveURL(original);
+    await page.goBack();
+    await expect(result).toBeVisible();
+    await expectResultInNewTab(page, () => result.click({ modifiers: ['ControlOrMeta'] }));
+    await expectResultInNewTab(page, () => page.keyboard.press('Alt+Enter'));
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(original);
+
+    await page.goto('/?q=article');
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Use default for Open results in a new tab' }).click();
+    await expect(control).toHaveAccessibleDescription('Instance default (on)');
+    await page.goto(path);
+    await expectResultInNewTab(page, () => result.click());
+    await expectResultInNewTab(page, () => page.keyboard.press('Enter'));
+  });
+
+  test(`the first result link on ${path} uses the saved account choice`, async ({ page }) => {
+    await mockResultLinks(page, {
+      authMode: 'user',
+      userId: 7,
+      username: 'alice',
+      openResultsOnNewTab: false,
+    });
+    const patches: unknown[] = [];
+    let saved = {};
+    const resume = Promise.withResolvers<void>();
+    let delayRead = false;
+    await page.route('**/api/preferences', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        const patch = route.request().postDataJSON();
+        patches.push(patch);
+        saved = patch.changes;
+      } else if (delayRead) {
+        await resume.promise;
+      }
+      await route.fulfill({
+        json: { user_id: 7, revision: String(patches.length), overrides: saved },
+      });
+    });
+    await page.goto('/?q=article');
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Open results in a new tab' }).check();
+    const expected = [{ revision: '0', changes: { openResultsOnNewTab: true } }];
+    await expect.poll(() => patches).toEqual(expected);
+    await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: 'Open results in a new tab' })).toBeChecked();
+    delayRead = true;
+    const result = page.locator('[data-result]').getByRole('link', { name: preview.title });
+    try {
+      await page.goto(path);
+      await expect(page.locator('[data-result]')).toContainText(preview.title);
+      await expect(result).toHaveAttribute('aria-busy', 'true');
+      await result.click();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(path);
+      await expectResultInNewTab(page, () => result.click({ modifiers: ['ControlOrMeta'] }));
+    } finally {
+      resume.resolve();
+    }
+    await expect(result).toHaveAttribute('aria-busy', 'false');
+    await expectResultInNewTab(page, () => result.click());
+
+    // Another device changes the choice before this tab returns to Nogon.
+    saved = { openResultsOnNewTab: false };
+    const verified = Promise.withResolvers<void>();
+    await page.route(
+      '**/api/config',
+      async (route) => {
+        await verified.promise;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    const checking = page.waitForRequest('**/api/config');
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await checking;
+      await expectResultInNewTab(page, () => page.keyboard.press('Enter'));
+    } finally {
+      verified.resolve();
+    }
+    await expect(result).toHaveAttribute('target', '_self');
+    await result.click();
+    await expect(page).toHaveURL(original);
+    expect(patches).toEqual(expected);
+  });
+}
+
 for (const configured of [undefined, true, false]) {
   test(`suggestions follow the ${configured ?? 'omitted'} default and remember a browser override`, async ({
     page,

@@ -2,6 +2,7 @@
   import { buildPreviewUrl, PreviewState } from '#lib/preview.svelte.js';
   import { onMount } from 'svelte';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
+  import { ResultLinks } from '#lib/result-state.svelte.js';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { formatTimestamp, formatRelativeTime, KeyHandler, scrollTo } from '#lib/search.js';
@@ -86,7 +87,7 @@
 
   // Keyboard navigation
   let keyHandler: KeyHandler | undefined;
-  let openResultsOnNewTab = $state(false);
+  const resultLinks = new ResultLinks();
   let highlightIdx = $state(0);
 
   let disablePreviews = $state(false);
@@ -544,9 +545,7 @@
   function openSelectedResult(e?: KeyboardEvent, _isInputFocus?: boolean, newWindow = false) {
     if (e) e.preventDefault();
     const item = items[highlightIdx];
-    if (!item) return;
-    if (openResultsOnNewTab) newWindow = true;
-    window.open(historyResultUrl(item), newWindow ? '_blank' : '_self');
+    if (item) resultLinks.open(historyResultUrl(item), newWindow);
   }
 
   function historyResultUrl(item: HistoryItem): string {
@@ -589,7 +588,6 @@
       window.location.href = resolve('/');
       return;
     }
-    openResultsOnNewTab = (cfg as any).openResultsOnNewTab ?? false;
     keyHandler = new KeyHandler((cfg as any).hotkeys ?? {}, hotkeyActions);
     disablePreviews = (cfg as any).disablePreviews ?? false;
   });
@@ -897,9 +895,11 @@
                           href={historyResultUrl(item)}
                           class="history-title font-outfit text-nogon-cyan line-clamp-2 text-base font-bold no-underline hover:underline md:text-lg"
                           title={item.title || item.url}
-                          target="_blank"
+                          aria-busy={!resultLinks.target}
+                          class:cursor-progress={!resultLinks.target}
+                          target={resultLinks.target}
                           rel="noopener"
-                          onclick={() => (highlightIdx = flatIdx)}
+                          onclick={(e) => resultLinks.follow(e, () => (highlightIdx = flatIdx))}
                         >
                           {displayText(item.title || item.url)}
                         </a>

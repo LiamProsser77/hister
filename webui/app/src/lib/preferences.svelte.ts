@@ -70,6 +70,15 @@ class Preferences {
     } as const;
   }
 
+  /** Wait for the first value in each scope and retain it during identity checks on tab focus. */
+  observeValue<K extends PreferenceKey>(key: K) {
+    let applied = $state.raw<{ owner: AccountPreferences | null; value: PreferenceValue<K> }>();
+    $effect.pre(() => {
+      if (this.status !== 'loading') applied = { owner: this.account, value: this.read(key).value };
+    });
+    return () => (applied?.owner === this.account ? applied.value : undefined);
+  }
+
   set<K extends PreferenceKey>(key: K, value: PreferenceValue<K>) {
     this.storage?.write(key, value);
   }

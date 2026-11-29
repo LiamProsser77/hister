@@ -1,11 +1,16 @@
 {
-  "keys": ["expandSnippets", "showSuggestions", "theme"],
+  "keys": ["expandSnippets", "openResultsOnNewTab", "showSuggestions", "theme"],
   "examples": [
     { "key": "expandSnippets", "value": true, "valid": true },
     { "key": "expandSnippets", "value": false, "valid": true },
     { "key": "expandSnippets", "value": null, "valid": true },
     { "key": "expandSnippets", "value": "true", "valid": false },
     { "key": "expandSnippets", "value": 1, "valid": false },
+    { "key": "openResultsOnNewTab", "value": true, "valid": true },
+    { "key": "openResultsOnNewTab", "value": false, "valid": true },
+    { "key": "openResultsOnNewTab", "value": null, "valid": true },
+    { "key": "openResultsOnNewTab", "value": "false", "valid": false },
+    { "key": "openResultsOnNewTab", "value": 0, "valid": false },
     { "key": "showSuggestions", "value": false, "valid": true },
     { "key": "showSuggestions", "value": true, "valid": true },
     { "key": "showSuggestions", "value": null, "valid": true },
