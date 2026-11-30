@@ -3,3 +3,4 @@ import type { AppConfig } from '#lib/api.js';
 
 export const showHelp = writable(false);
 export const publicConfig = writable<AppConfig | null>(null);
+export const accessChangeInitiator = writable<AppConfig | null>(null);

@@ -234,6 +234,31 @@ test('profile token rotation uses the account ID and updates its revision', asyn
   expect(revisions).toEqual([4, 5]);
 });
 
+test('switching accounts clears the generated token and loads the current profile', async ({
+  page,
+}) => {
+  const config = { authMode: 'user', authenticated: true, userId: 7, username: 'alice' };
+  await mockAPI(page, { config });
+  await page.route('**/api/profile', (route) =>
+    route.fulfill({ json: { user_id: config.userId, username: config.username, revision: 1 } }),
+  );
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: { user_id: config.userId, revision: '1', overrides: {} } }),
+  );
+  await page.route('**/api/users/7/token', (route) =>
+    route.fulfill({ json: { token: 'sample-token', revision: 2 } }),
+  );
+  await page.goto('/profile');
+  await confirmTokenRotation(page);
+  await expect(page.getByText('sample-token', { exact: true })).toBeVisible();
+  Object.assign(config, { userId: 8, username: 'bob' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const profile = page.getByRole('main');
+  await expect(profile.getByText('bob', { exact: true })).toBeVisible();
+  await expect(profile.getByText('sample-token', { exact: true })).toHaveCount(0);
+  await expect(profile.getByRole('button', { name: 'Copy token' })).toHaveCount(0);
+});
+
 test('profile token rotation requires a reload after an account conflict', async ({ page }) => {
   const profile = await mockProfile(page);
   let requests = 0;

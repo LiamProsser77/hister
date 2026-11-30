@@ -340,6 +340,23 @@ async function activateAccess(page: Page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm sensitive changes' }).click();
 }
 
+async function disableAuthenticationAPI(page: Page) {
+  const fixture = await pendingAccessAPI(page);
+  const { publicConfig } = fixture;
+  publicConfig.userId = 7;
+  await page.route('**/api/settings/apply', (route) => {
+    publicConfig.authMode = 'none';
+    delete publicConfig.userId;
+    return route.fallback();
+  });
+  await page.route('**/api/settings/cancel', (route) => {
+    publicConfig.authMode = 'user';
+    publicConfig.userId = 7;
+    return route.fallback();
+  });
+  return fixture;
+}
+
 function addAnonymousSearch(state: SettingsState, enabled = false) {
   const label = 'Allow search without signing in';
   state.fields.push({
@@ -470,7 +487,7 @@ test('a dependent reset updates other conditional settings regardless of display
 
 for (const operation of ['confirm', 'cancel'] as const) {
   test(`temporary access changes ${operation} only after activation`, async ({ page }) => {
-    const { completions } = await pendingAccessAPI(page);
+    const { completions } = await disableAuthenticationAPI(page);
     await activateAccess(page);
     await expect(page.getByRole('heading', { name: 'Confirm working access' })).toBeVisible();
     await expect(page.getByRole('timer')).toContainText(/1:\d\d|2:00/);
@@ -498,6 +515,25 @@ for (const operation of ['confirm', 'cancel'] as const) {
     ]);
   });
 }
+
+test('an account switch discards the previous administrator’s access confirmation', async ({
+  page,
+}) => {
+  const { publicConfig, completions } = await disableAuthenticationAPI(page);
+  await activateAccess(page);
+  const notice = page.getByText(
+    'Keep this page open until you confirm or restore the previous settings.',
+  );
+  await expect(notice).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Confirm working access', exact: true }),
+  ).toBeEnabled();
+  Object.assign(publicConfig, { authMode: 'user', userId: 8, username: 'bob' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Confirm working access' })).toBeVisible();
+  expect(completions).toEqual([]);
+});
 
 test('pending access navigation warns and staying preserves the private confirmation code', async ({
   page,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test, type FileChooser, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { mockAPI } from './fixtures';
+import { mockAPI, original, preview, previewPath } from './fixtures';
 
 const alice = { authMode: 'user', userId: 7, username: 'alice', authenticated: true, public: true };
 const snapshot = (
@@ -195,20 +195,30 @@ test('retrying an import requires a new selection after another tab saves the sa
   await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
 });
 
-test('an import file chosen for one account cannot open a preview in another', async ({ page }) => {
+test('an import file being read for one account cannot open a preview in another', async ({
+  page,
+}) => {
   const config = { ...alice };
   await mockAPI(page, { config });
   await page.route('**/api/preferences', (route) =>
     route.fulfill({ json: snapshot('current', {}, config.userId) }),
   );
   await page.goto('/preferences');
-  const button = page.getByRole('button', { name: 'Import preferences' });
-  await expect(button).toBeEnabled();
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      File.prototype.text = read;
+      await new Promise<void>((done) =>
+        window.addEventListener('finish-file-read', () => done(), { once: true }),
+      );
+      return read.call(this);
+    };
+  });
+  await choosePreferenceFile(page, importChoices({ theme: 'dark' }));
   Object.assign(config, { userId: 8, username: 'bob' });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Saved to your account, bob')).toBeVisible();
-  await picker.setFiles(importChoices({ theme: 'dark' }));
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-file-read')));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await choosePreferenceFile(page, importChoices({ showSuggestions: false }));
   const dialog = page.getByRole('dialog', { name: 'Import preferences' });
@@ -829,6 +839,73 @@ test('deleting an opened History entry keeps the indexed result if the filter ch
   }
   await expect.poll(() => reads.timeline).toEqual([false, true, false, false]);
   await expect(result).toHaveText('Indexed article');
+});
+
+test('switching accounts clears Search and opens a connection for the new account', async ({
+  page,
+}) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('current', {}, config.userId) }),
+  );
+  const searches: string[] = [];
+  const connections: string[] = [];
+  const closed: string[] = [];
+  await page.routeWebSocket('**/search', (socket) => {
+    const owner = config.username;
+    connections.push(owner);
+    socket.onClose(() => closed.push(owner));
+    socket.onMessage((message) => {
+      const { text } = JSON.parse(String(message));
+      searches.push(`${owner}: ${text}`);
+      socket.send(
+        JSON.stringify({
+          documents: [{ url: original, title: `${owner}'s article`, domain: 'example.com' }],
+          total: 1,
+        }),
+      );
+    });
+  });
+  await page.goto('/?q=first');
+  const result = page.locator('[data-result-link]');
+  await expect(result).toHaveText("alice's article");
+  const refreshed = page.waitForResponse('**/api/preferences');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refreshed;
+  await expect(result).toHaveText("alice's article");
+  expect(connections).toEqual(['alice']);
+
+  Object.assign(config, { userId: 8, username: 'bob' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('searchbox')).toHaveValue('');
+  await expect(result).toHaveCount(0);
+  await page.getByRole('searchbox').fill('second');
+  await expect(result).toHaveText("bob's article");
+  expect(connections).toEqual(['alice', 'bob']);
+  await expect.poll(() => closed).toContain('alice');
+  expect(searches).toEqual(['alice: first', 'bob: second']);
+});
+
+test('signing out clears the open preview and its document address', async ({ page }) => {
+  const config = { ...alice };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('current', {}, config.userId) }),
+  );
+  const previewReads: number[] = [];
+  await page.route('**/api/preview?*', (route) => {
+    previewReads.push(config.userId);
+    return route.fulfill({ json: preview });
+  });
+  await page.goto(previewPath());
+  await expect(page.getByText('Saved article content')).toBeVisible();
+  Object.assign(config, { userId: 0, username: '', authenticated: false });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('searchbox')).toBeVisible();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByText('Saved article content')).toHaveCount(0);
+  expect(previewReads).toEqual([alice.userId]);
 });
 
 test('switching accounts on History clears the previous results and reloads even for the same filter', async ({

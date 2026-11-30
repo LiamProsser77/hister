@@ -11,6 +11,7 @@
   import * as Dialog from '@nogon/components/ui/dialog';
   import { Search, TriangleAlert } from '@lucide/svelte';
   import { fetchConfig, resetConfig } from '#lib/api.js';
+  import { accessChangeInitiator, publicConfig } from '#lib/stores.js';
   import { redirectToAuth } from '#lib/auth-navigation.js';
   import SettingsField from '#lib/components/SettingsField.svelte';
   import SettingsAccess from '#lib/components/SettingsAccess.svelte';
@@ -138,6 +139,7 @@
   });
   onDestroy(() => {
     destroyed = true;
+    accessChangeInitiator.set(null);
     clearDraft();
     workflow = { phase: 'closed' };
   });
@@ -290,6 +292,7 @@
       message = '';
       problem = `${result} Reopen Nogon at ${outcome === 'confirmed' ? 'the confirmed' : 'the original'} address and sign in to read the active settings.`;
     } finally {
+      accessChangeInitiator.set(null);
       finish();
     }
   }
@@ -617,6 +620,7 @@
         accepted ? { ...accepted.draft, acknowledgment: accepted.acknowledgment } : draft,
       );
       if ('deadline' in result) {
+        if (result.confirmation_token && !destroyed) accessChangeInitiator.set($publicConfig);
         startAccess({ destination: result.destination_url, initial: result });
         return;
       }
