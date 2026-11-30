@@ -1,7 +1,10 @@
 <script lang="ts">
   import { buildPreviewUrl, PreviewState } from '#lib/preview.svelte.js';
   import { onDestroy } from 'svelte';
-  import { apiFetch, getUserId } from '#lib/api.js';
+  import { apiFetch } from '#lib/api.js';
+  import { canDeleteDocumentByID, deleteDocumentByID } from '#lib/document-delete.js';
+  import DeleteResultDialog from '#lib/components/DeleteResultDialog.svelte';
+  import { getPreferences } from '#lib/preferences.svelte.js';
   import PreferenceField from '#lib/components/PreferenceField.svelte';
   import { publicConfig } from '#lib/stores.js';
   import { ResultLinks } from '#lib/result-state.svelte.js';
@@ -45,6 +48,9 @@
 
   let { openedOnly }: { openedOnly: boolean } = $props();
 
+  const preferences = getPreferences();
+  let deleteDialog: ReturnType<typeof DeleteResultDialog> | undefined = $state();
+  const canDeleteByID = $derived(canDeleteDocumentByID($publicConfig));
   const historyPageSize = 100;
   const historyFilterRequestDelay = 150;
   const historyDisplayTextLimit = 500;
@@ -53,6 +59,8 @@
   let items: HistoryItem[] = $state([]);
   let loading = $state(true);
   let error = $state('');
+  let actionError = $state('');
+  let removing = $state(false);
   let filter = $state(initialFilter);
   let serverFilter = $state(initialFilter.trim());
   let pageKey = $state('');
@@ -496,36 +504,50 @@
     loadMore();
   });
 
-  async function deleteItem(item: HistoryItem) {
-    const deletingOpenedEntry = openedOnly;
+  function finishRemoval(fromOpened: boolean, matches: (row: HistoryItem) => boolean) {
+    if (openedOnly === fromOpened && !historyRequestController) {
+      items = items.filter((row) => !matches(row));
+    } else {
+      void loadItems();
+    }
+    resetTimelinePeriodDays();
+    void loadTimeline();
+  }
+
+  async function removeOpenedEntry(item: HistoryItem) {
+    if (!openedOnly || !$publicConfig?.historyEnabled || !preferences.scope || removing) return;
+    removing = true;
+    actionError = '';
     try {
-      if (deletingOpenedEntry) {
-        await apiFetch('/history', {
-          method: 'POST',
-          signal: lifetime.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: item.query, url: item.url, delete: true }),
-        });
-      } else {
-        await apiFetch('/delete', {
-          method: 'POST',
-          signal: lifetime.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: 'url:' + item.url + (getUserId() !== undefined ? ' user_id:' + getUserId() : ''),
-          }),
-        });
-      }
+      const res = await apiFetch('/history', {
+        method: 'POST',
+        signal: lifetime.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: item.query, url: item.url, delete: true }),
+      });
       if (lifetime.signal.aborted) return;
-      if (openedOnly === deletingOpenedEntry) {
-        items = items.filter((i) => i.url !== item.url);
-      } else {
-        void loadItems();
-      }
-      resetTimelinePeriodDays();
-      await loadTimeline();
-    } catch (e) {
-      error = String(e);
+      // The history endpoint returns 204 when history is disabled and no entry was removed.
+      if (res.status !== 200 || res.redirected)
+        throw new Error('History removal was not confirmed');
+      finishRemoval(true, (row) => row.query === item.query && row.url === item.url);
+    } catch {
+      if (!lifetime.signal.aborted) actionError = 'Could not remove the opened entry. Try again.';
+    } finally {
+      removing = false;
+    }
+  }
+
+  async function deleteIndexedDocument(id: string) {
+    if (openedOnly || !canDeleteByID || removing) return;
+    removing = true;
+    actionError = '';
+    try {
+      await deleteDocumentByID(id, lifetime.signal);
+      if (!lifetime.signal.aborted) finishRemoval(false, (row) => row.id === id);
+    } catch (error) {
+      if (!lifetime.signal.aborted) actionError = (error as Error).message;
+    } finally {
+      removing = false;
     }
   }
 
@@ -569,6 +591,7 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
+    if (deleteDialog?.handleKeydown(e)) return;
     const target = e.target as HTMLElement;
     const isInputFocus =
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable;
@@ -609,6 +632,10 @@
 <svelte:head>
   <link rel="alternate" type="application/rss+xml" title="Nogon History" href={rssUrl} />
 </svelte:head>
+
+{#if !openedOnly}
+  <DeleteResultDialog bind:this={deleteDialog} onDelete={deleteIndexedDocument} />
+{/if}
 
 <header class="border-brutal-border bg-card-surface shrink-0 border-b-[3px] px-3 py-3 md:px-6">
   <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -656,6 +683,12 @@
     </nav>
   </div>
 </header>
+
+{#if actionError}
+  <div role="alert">
+    <StatusMessage message={actionError} type="error" class="mx-3 mt-4 md:mx-6" />
+  </div>
+{/if}
 
 {#if loading && items.length === 0}
   <StatusMessage message="Loading history..." type="loading" />
@@ -868,7 +901,7 @@
                     {@const timestamp = itemTimestamp(item)}
                     <article
                       data-result
-                      class="history-row flex items-start gap-3 px-3 py-3 transition-all duration-150 md:px-4"
+                      class="history-row flex flex-wrap items-start gap-3 px-3 py-3 transition-all duration-150 md:flex-nowrap md:px-4"
                       class:history-row-active={flatIdx === highlightIdx}
                       style="--history-color: {getColorVar(itemColor)};"
                     >
@@ -891,6 +924,14 @@
                         >
                           {displayText(item.title || item.url)}
                         </a>
+                        {#if openedOnly && item.query}
+                          <p
+                            class="font-inter text-text-brand-secondary truncate text-xs"
+                            title={item.query}
+                          >
+                            Opened from “{displayText(item.query)}”
+                          </p>
+                        {/if}
                         <div
                           class="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-2"
                         >
@@ -918,7 +959,7 @@
                           </span>
                         </div>
                       </div>
-                      <nav class="flex shrink-0 items-center gap-1 self-start">
+                      <nav class="flex w-full items-center justify-end gap-1 md:w-auto md:shrink-0">
                         {#if previewState.available}
                           <Button
                             variant="ghost"
@@ -938,16 +979,19 @@
                             <Eye class="size-3.5" />
                           </Button>
                         {/if}
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          class="text-text-brand-muted hover:bg-muted-surface hover:text-nogon-rose size-8 shrink-0"
-                          aria-label="Delete entry"
-                          title="Delete"
-                          onclick={() => deleteItem(item)}
-                        >
-                          <Trash2 class="size-3.5" />
-                        </Button>
+                        {#if openedOnly ? $publicConfig?.historyEnabled && typeof item.query === 'string' : canDeleteByID && historyDocumentId(item)}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="text-text-brand-muted hover:bg-muted-surface hover:text-nogon-rose h-8 gap-1 px-2"
+                            disabled={removing || (openedOnly && !preferences.scope)}
+                            onclick={() =>
+                              openedOnly ? removeOpenedEntry(item) : deleteDialog?.request(item)}
+                          >
+                            <Trash2 class="size-3.5" />
+                            {openedOnly ? 'Remove from history' : 'Delete from index'}
+                          </Button>
+                        {/if}
                       </nav>
                     </article>
                   {/each}

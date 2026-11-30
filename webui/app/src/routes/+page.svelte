@@ -19,7 +19,8 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
-  import { deleteDocuments } from '#lib/document-delete.js';
+  import { canDeleteDocumentByID, deleteDocumentByID } from '#lib/document-delete.js';
+  import DeleteResultDialog from '#lib/components/DeleteResultDialog.svelte';
   import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
@@ -48,12 +49,7 @@
     timeFilters,
   } from '#lib/time-filters.js';
   import { emptySearchCapabilities, valuesForFacet } from '#lib/search-schema.js';
-  import {
-    queryFilters,
-    quoteQueryValue,
-    removeQueryFilters,
-    toggleQueryFilter,
-  } from '#lib/query-filters.js';
+  import { queryFilters, removeQueryFilters, toggleQueryFilter } from '#lib/query-filters.js';
   import type { QueryFilter } from '#lib/query-filters.js';
   import type { SearchCapabilities, SearchFacetDefinition } from '#lib/search-schema.js';
   import {
@@ -241,22 +237,8 @@
   );
   const isSearchLoading = $derived(searchPending && connectionState !== 'disconnected');
 
-  let pendingDeletion = $state<{ id: string; url: string; title: string; userId?: number }>();
-  const canDeleteByID = $derived(
-    $publicConfig?.canWrite &&
-      $publicConfig.search?.fields.some(
-        (field) => field.name === 'id' && field.kind === 'document_id',
-      ),
-  );
-  const sameDeleteOwner = $derived(
-    canDeleteByID && pendingDeletion?.userId === $publicConfig?.userId,
-  );
-  const canRememberDeleteChoice = $derived(preferences.canEdit('confirmDeleteResult'));
-  let deleteConfirmSkip = $state(false);
-
-  $effect.pre(() => {
-    if (pendingDeletion && !sameDeleteOwner) cancelDelete();
-  });
+  let deleteDialog: ReturnType<typeof DeleteResultDialog>;
+  const canDeleteByID = $derived(canDeleteDocumentByID($publicConfig));
 
   let showDeleteAllConfirm = $state(false);
   let deleteError: string | null = $state(null);
@@ -887,18 +869,11 @@
   }
 
   async function deleteResult(id: string) {
-    const unconfirmed = 'Could not confirm deletion. Refresh the results before trying again.';
     try {
-      const count = await deleteDocuments(`id:${quoteQueryValue(id)}`);
-      if (count === 1) {
-        if (lastResults) applyResultRemoval(removeSearchResultByID(lastResults, id));
-      } else {
-        setDeleteError(
-          count === 0 ? 'Document not found or unavailable for deletion.' : unconfirmed,
-        );
-      }
-    } catch {
-      setDeleteError(unconfirmed);
+      await deleteDocumentByID(id);
+      if (lastResults) applyResultRemoval(removeSearchResultByID(lastResults, id));
+    } catch (error) {
+      setDeleteError((error as Error).message);
     }
   }
 
@@ -908,31 +883,7 @@
   }
 
   function requestDelete(result: DisplayResult | undefined) {
-    if (!canDeleteByID || !result?.id || result.isPinned) return;
-    if (canRememberDeleteChoice && !preferences.read('confirmDeleteResult').value) {
-      void deleteResult(result.id);
-      return;
-    }
-    pendingDeletion = {
-      id: result.id,
-      url: result.url,
-      title: result.title,
-      userId: $publicConfig?.userId,
-    };
-    deleteConfirmSkip = false;
-  }
-
-  function confirmDelete() {
-    if (!pendingDeletion || !sameDeleteOwner || !preferences.scope) return;
-    if (deleteConfirmSkip && canRememberDeleteChoice) {
-      preferences.set('confirmDeleteResult', false);
-    }
-    void deleteResult(pendingDeletion.id);
-    cancelDelete();
-  }
-
-  function cancelDelete() {
-    pendingDeletion = undefined;
+    if (result && !result.isPinned) deleteDialog.request(result);
   }
 
   async function deleteAllResults() {
@@ -1278,16 +1229,7 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || isIMEKeyboardEvent(e)) return;
-    if (pendingDeletion) {
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        confirmDelete();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        cancelDelete();
-      }
-      return;
-    }
+    if (deleteDialog?.handleKeydown(e)) return;
     const isInputFocus =
       document.activeElement instanceof HTMLInputElement ||
       document.activeElement instanceof HTMLTextAreaElement;
@@ -1636,66 +1578,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root
-  open={!!pendingDeletion}
-  onOpenChange={(open) => {
-    if (!open) cancelDelete();
-  }}
->
-  <Dialog.Content
-    escapeKeydownBehavior="ignore"
-    showCloseButton={false}
-    class="border-border-brand bg-card-surface flex max-h-[80vh] max-w-md flex-col gap-0 overflow-hidden rounded-none border-[3px] p-0 shadow-[6px_6px_0px_var(--brutal-shadow)]"
-  >
-    <Dialog.Header class="bg-nogon-rose flex-row items-center justify-between gap-2 px-5 py-4">
-      <Dialog.Title class="flex items-center gap-2">
-        <Trash2 class="text-primary-foreground size-5" />
-        <span class="font-outfit text-primary-foreground text-lg font-extrabold">
-          Delete result
-        </span>
-      </Dialog.Title>
-    </Dialog.Header>
-    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-      <p class="font-inter text-text-brand-secondary text-sm">
-        Delete {pendingDeletion?.title ? `“${pendingDeletion.title}”` : 'this result'} from the index?
-      </p>
-      <code
-        class="font-fira bg-muted-surface text-text-brand-muted block px-2 py-1 text-xs break-all"
-        title={pendingDeletion?.url}
-      >
-        {pendingDeletion?.url}
-      </code>
-      <label class="flex cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
-          bind:checked={deleteConfirmSkip}
-          disabled={!canRememberDeleteChoice}
-          class="accent-nogon-rose"
-        />
-        <span class="font-inter text-text-brand-secondary text-sm">Don't ask again</span>
-      </label>
-      <PreferenceStatus />
-    </div>
-    <div class="border-border-brand-muted flex shrink-0 justify-end gap-2 border-t-[3px] px-5 py-3">
-      <Button
-        variant="outline"
-        size="sm"
-        class="border-border-brand-muted text-text-brand-secondary rounded-none"
-        onclick={cancelDelete}
-      >
-        No
-      </Button>
-      <Button
-        size="sm"
-        class="bg-nogon-rose text-primary-foreground hover:bg-nogon-rose/90 rounded-none border-0"
-        disabled={!preferences.scope}
-        onclick={confirmDelete}
-      >
-        Yes, delete
-      </Button>
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
+<DeleteResultDialog bind:this={deleteDialog} onDelete={deleteResult} />
 
 <Dialog.Root bind:open={showDeleteAllConfirm}>
   <Dialog.Content

@@ -635,7 +635,7 @@ test('a stale bulk copy preserves an unseen account change until the user resolv
   ]);
 });
 
-async function mockHistoryReads(page: Page) {
+async function mockHistoryReads(page: Page, documents?: { opened?: object[]; indexed?: object[] }) {
   const reads = { entries: [] as boolean[], timeline: [] as boolean[] };
   await page.route('**/api/history**', (route) => {
     const url = new URL(route.request().url());
@@ -649,8 +649,10 @@ async function mockHistoryReads(page: Page) {
     reads.entries.push(opened);
     return route.fulfill({
       json: {
-        documents: [
+        documents: documents?.[opened ? 'opened' : 'indexed'] ?? [
           {
+            id: opened ? 12 : original,
+            query: opened ? 'article' : undefined,
             title: opened ? 'Opened article' : 'Indexed article',
             url: 'https://example.com/article',
             added: 1700000000,
@@ -809,6 +811,150 @@ test('unavailable History sends no list or timeline requests and retains the sav
   expect(reads).toEqual({ entries: [true], timeline: [true] });
 });
 
+test('removing an opened History entry preserves the row on failure and other queries on success', async ({
+  page,
+}) => {
+  await mockAPI(page);
+  await mockHistoryReads(page, {
+    opened: [
+      { id: 12, url: original, title: 'Saved article', query: 'first' },
+      { id: 11, url: original, title: 'Saved article', query: 'second' },
+    ],
+  });
+  await page.addInitScript(() => localStorage.setItem('historyOpenedOnly', 'true'));
+  const requests: unknown[] = [];
+  await page.route('**/api/history', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ status: requests.length === 1 ? 500 : 200, body: '' });
+  });
+  await page.route('**/api/delete', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { deleted: 0 } });
+  });
+  await page.goto('/history');
+  const rows = page.locator('[data-result]');
+  await expect(rows).toHaveCount(2);
+  const remove = rows
+    .filter({ hasText: 'Opened from “first”' })
+    .getByRole('button', { name: 'Remove from history', exact: true });
+  await remove.click();
+  await expect(page.getByRole('alert')).toContainText('Could not remove the opened entry');
+  await expect(rows).toHaveCount(2);
+  await remove.click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await rows
+    .filter({ hasText: 'Opened from “second”' })
+    .getByRole('button', { name: 'Remove from history' })
+    .click();
+  await expect(rows).toHaveCount(0);
+  expect(requests).toEqual([
+    { query: 'first', url: original, delete: true },
+    { query: 'first', url: original, delete: true },
+    { query: 'second', url: original, delete: true },
+  ]);
+});
+
+test('History confirms indexed deletion and keeps both copies until the server confirms the selected ID', async ({
+  page,
+}) => {
+  await mockAPI(page);
+  const url = original + '?draft=*';
+  await mockHistoryReads(page, {
+    indexed: [
+      { id: url, url, title: 'Shared article' },
+      { id: '7:' + url, url, title: 'Personal article' },
+      { url: original + '/legacy', title: 'Missing ID' },
+    ],
+  });
+  const requests: unknown[] = [];
+  await page.route('**/api/delete', (route) => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.fulfill({ status: 500 });
+    return route.fulfill({ json: { deleted: requests.length === 2 ? 0 : 1 } });
+  });
+  await page.goto('/history');
+  const rows = page.locator('[data-result]');
+  const action = rows
+    .filter({ hasText: 'Personal article' })
+    .getByRole('button', { name: 'Delete from index', exact: true });
+  const prompt = page.getByRole('dialog', { name: 'Delete result' });
+  await action.click();
+  await expect(prompt).toContainText('Personal article');
+  await expect(prompt).toContainText(url);
+  await prompt.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await expect(rows).toHaveCount(3);
+  await expect(
+    rows.filter({ hasText: 'Missing ID' }).getByRole('button', { name: 'Delete from index' }),
+  ).toHaveCount(0);
+  for (const message of [
+    'Could not confirm deletion',
+    'Document not found or unavailable for deletion',
+  ]) {
+    await action.click();
+    await prompt.getByRole('button', { name: 'Yes, delete' }).click();
+    await expect(page.getByRole('alert')).toContainText(message);
+    await expect(rows).toHaveCount(3);
+  }
+  await action.click();
+  await prompt.getByRole('button', { name: 'Yes, delete' }).click();
+  await expect(page.locator('[data-result-link]')).toHaveText(['Shared article', 'Missing ID']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requests).toEqual(Array(3).fill({ query: 'id:"7:https://example.com/article?draft=*"' }));
+});
+
+test('switching History to opened entries dismisses an indexed deletion confirmation', async ({
+  page,
+  context,
+}) => {
+  await mockAPI(page);
+  await mockHistoryReads(page);
+  const requests: unknown[] = [];
+  await page.route('**/api/delete', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { deleted: 1 } });
+  });
+  await page.goto('/history');
+  await page.getByRole('button', { name: 'Delete from index' }).click();
+  const prompt = page.getByRole('dialog', { name: 'Delete result' });
+  await expect(prompt).toBeVisible();
+  const other = await context.newPage();
+  await mockAPI(other);
+  await other.goto('/preferences');
+  await other.getByRole('checkbox', { name: 'Show only opened results' }).check();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('[data-result-link]')).toHaveText('Opened article');
+  await expect(page.getByRole('button', { name: 'Remove from history' })).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test('History follows the account choice to skip indexed deletion confirmation', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  await mockHistoryReads(page, {
+    indexed: [{ id: '7:' + original, url: original, title: 'Personal article' }],
+  });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({
+      json: { user_id: 7, revision: '1', overrides: { confirmDeleteResult: false } },
+    }),
+  );
+  const requests: unknown[] = [];
+  await page.route('**/api/delete', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { deleted: 1 } });
+  });
+  await page.goto('/history');
+  await page.getByRole('button', { name: 'Delete from index' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-result]')).toHaveCount(0);
+  expect(requests).toEqual([{ query: 'id:"7:https://example.com/article"' }]);
+});
+
 test('deleting an opened History entry keeps the indexed result if the filter changes', async ({
   page,
 }) => {
@@ -829,7 +975,7 @@ test('deleting an opened History entry keeps the indexed result if the filter ch
     const pending = page.waitForRequest(
       (req) => req.url().endsWith('/api/history') && req.method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Delete entry' }).click();
+    await page.getByRole('button', { name: 'Remove from history' }).click();
     await pending;
     await control.uncheck();
     await expect(result).toHaveText('Indexed article');
