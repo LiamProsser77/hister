@@ -64,7 +64,10 @@ export class AccountPreferences {
   private refreshQueued = false;
   private readonly lifetime = new AbortController();
 
-  constructor(private readonly userId: number) {}
+  constructor(
+    private readonly userId: number,
+    private readonly onSaved: (keys: PreferenceKey[]) => void,
+  ) {}
 
   private async request(patch?: { revision: string; changes: Changes }): Promise<Snapshot> {
     const options = patch
@@ -95,12 +98,12 @@ export class AccountPreferences {
 
   read(key: PreferenceKey): PreferenceChoice {
     const edit = this.draft[key];
-    const value = edit ? edit.value : this.snapshot?.overrides[key];
-    return { value: value ?? undefined, temporary: false };
-  }
-
-  write(key: PreferenceKey, value: Value) {
-    this.writeChanges({ [key]: value });
+    if (!edit) return { value: this.snapshot?.overrides[key], temporary: false };
+    let saveStatus: PreferenceChoice['saveStatus'] = 'saving';
+    if (this.status === 'save-error' || this.status === 'conflict') {
+      saveStatus = this.conflicts.some((field) => field.key === key) ? 'conflict' : 'save-error';
+    }
+    return { value: edit.value ?? undefined, temporary: false, saveStatus };
   }
 
   writeChanges(changes: Changes) {
@@ -129,18 +132,26 @@ export class AccountPreferences {
   }
 
   private accept(snapshot: Snapshot) {
+    // A session check in progress must confirm the owner before acknowledging edits.
+    if (this.paused) return;
     const remaining = { ...this.draft };
+    const confirmed: PreferenceKey[] = [];
     for (const key of preferenceKeys) {
       const edit = remaining[key];
       if (!edit) continue;
       const saved = snapshot.overrides[key] ?? null;
-      if (saved === edit.value) delete remaining[key];
-      // A later edit made during this write starts from the value that was actually saved.
-      else if (saved === this.sent[key]) remaining[key] = { ...edit, original: saved };
+      if (saved === edit.value) {
+        delete remaining[key];
+        confirmed.push(key);
+      } else if (saved === this.sent[key]) {
+        // A later edit made during this write starts from the value that was actually saved.
+        remaining[key] = { ...edit, original: saved };
+      }
     }
     this.sent = {};
     this.snapshot = snapshot;
     this.draft = remaining;
+    if (confirmed.length) this.onSaved(confirmed);
   }
 
   private async saveBatch(revision: string, changes: Changes) {

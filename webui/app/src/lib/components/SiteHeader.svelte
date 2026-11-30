@@ -9,8 +9,10 @@
   import { detectExtensionBrowser, extensionStores } from '#lib/extension.js';
   import { showHelp } from '#lib/stores.js';
   import ThemeMenu from './ThemeMenu.svelte';
+  import PreferenceStatus from './PreferenceStatus.svelte';
 
   let { config, onLogout }: { config: AppConfig | null; onLogout: () => void } = $props();
+  let menuOpen = $state(false);
   const navItems = [
     { label: 'History', href: 'history', color: 'var(--nogon-indigo)' },
     { label: 'Rules', href: 'rules', color: 'var(--nogon-teal)' },
@@ -104,7 +106,7 @@
   </nav>
 
   <div class="flex items-center justify-self-end">
-    <DropdownMenu.Root>
+    <DropdownMenu.Root bind:open={menuOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
           <Button
@@ -204,6 +206,9 @@
     </DropdownMenu.Root>
   </div>
 </header>
+{#if !menuOpen && page.route.id !== '/preferences'}
+  <PreferenceStatus preferenceKey="theme" />
+{/if}
 
 <style>
   .site-header {

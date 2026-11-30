@@ -6,6 +6,7 @@
   import DeleteResultDialog from '#lib/components/DeleteResultDialog.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import PreferenceField from '#lib/components/PreferenceField.svelte';
+  import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import { publicConfig } from '#lib/stores.js';
   import { ResultLinks } from '#lib/result-state.svelte.js';
   import { resolve } from '$app/paths';
@@ -682,6 +683,7 @@
       </div>
     </nav>
   </div>
+  <PreferenceStatus preferenceKey="openHistoryPanel" />
 </header>
 
 {#if actionError}

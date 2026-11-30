@@ -17,7 +17,7 @@
 
 <svelte:head><title>Nogon - History</title></svelte:head>
 
-<PreferenceStatus />
+<PreferenceStatus sessionOnly />
 {#if available && openedOnly !== undefined}
   {#key $publicConfig?.userId}
     <HistoryView {openedOnly} />

@@ -103,7 +103,11 @@
         />
         <span class="font-inter text-text-brand-secondary text-sm">Don't ask again</span>
       </label>
-      <PreferenceStatus />
+      <PreferenceStatus
+        preferenceKey={preferences.read('confirmDeleteResult').saveStatus
+          ? 'confirmDeleteResult'
+          : undefined}
+      />
     </div>
     <div class="border-border-brand-muted flex shrink-0 justify-end gap-2 border-t-[3px] px-5 py-3">
       <Button
@@ -125,3 +129,6 @@
     </div>
   </Dialog.Content>
 </Dialog.Root>
+{#if !pendingDeletion}
+  <PreferenceStatus preferenceKey="confirmDeleteResult" />
+{/if}

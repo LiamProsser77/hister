@@ -5,6 +5,7 @@
   import CodePreview, { parseCodePreview, type CodePreviewData } from './CodePreview.svelte';
   import { parseIssuePreview, type IssuePreviewData } from '#lib/issue-preview.js';
   import PreviewLoadError from './PreviewLoadError.svelte';
+  import PreferenceStatus from './PreferenceStatus.svelte';
   import { apiFetch } from '#lib/api.js';
   import { resolve } from '$app/paths';
   import { getPreferences } from '#lib/preferences.svelte.js';
@@ -87,6 +88,7 @@
 
   let showEmbeddedVideos = $state(false);
   const preferences = getPreferences();
+  const detailsSaveId = $props.id();
   const expandDetails = preferences.observeValue('expandDocumentDetails');
   const showDocumentDetails = $derived(expandDetails() === true);
   const previewMetadataEntries = $derived(
@@ -512,6 +514,9 @@
                         ? 'Hide document details'
                         : 'Show document details'}
                       aria-expanded={showDocumentDetails}
+                      aria-describedby={preferences.read('expandDocumentDetails').saveStatus
+                        ? detailsSaveId
+                        : props['aria-describedby']}
                       aria-controls="preview-document-details"
                       disabled={!preferences.canEdit('expandDocumentDetails')}
                     >
@@ -578,6 +583,7 @@
           {/if}
         </h2>
       </div>
+      <PreferenceStatus preferenceKey="expandDocumentDetails" id={detailsSaveId} />
       {#if showDocumentDetails && hasDocumentDetails}
         <div
           id="preview-document-details"

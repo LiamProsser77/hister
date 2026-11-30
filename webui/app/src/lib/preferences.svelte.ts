@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createContext, untrack } from 'svelte';
+import { toast } from '@nogon/components/ui/sonner';
 import { fetchConfig, type AppConfig } from './api.js';
 import { AccountPreferences } from './account-preferences.svelte.js';
 import { BrowserPreferences } from './browser-preferences.svelte.js';
@@ -24,6 +25,14 @@ function storedChoices(storage: AccountPreferences | BrowserPreferences) {
   });
 }
 
+const saveToastId = 'preference-save';
+
+function showSavedToast(keys: PreferenceKey[], destination: 'in this browser' | 'to your account') {
+  const subject =
+    keys.length === 1 ? `“${preferenceFields[keys[0]].label}”` : `${keys.length} preferences`;
+  toast.success(`Saved ${subject} ${destination}.`, { id: saveToastId });
+}
+
 class Preferences {
   private browser = new BrowserPreferences();
   private verification = $state<'ready' | 'suspended' | 'checking' | 'error'>('ready');
@@ -35,7 +44,11 @@ class Preferences {
     const id = config.userId ?? 0;
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   });
-  private account = $derived(this.userId === null ? null : new AccountPreferences(this.userId));
+  private account = $derived(
+    this.userId === null
+      ? null
+      : new AccountPreferences(this.userId, (keys) => showSavedToast(keys, 'to your account')),
+  );
   private storage = $derived.by(() =>
     this.verification === 'ready' && this.config() ? (this.account ?? this.browser) : null,
   );
@@ -83,6 +96,7 @@ class Preferences {
       defaultValue,
       overridden: value !== undefined,
       temporary: choice?.temporary === true,
+      saveStatus: choice?.saveStatus,
     } as const;
   }
 
@@ -113,11 +127,24 @@ class Preferences {
   }
 
   set<K extends PreferenceKey>(key: K, value: PreferenceValue<K>) {
-    this.storage?.write(key, value);
+    this.writeChanges({ [key]: value });
   }
 
   reset(key: PreferenceKey) {
-    this.storage?.write(key, null);
+    this.writeChanges({ [key]: null });
+  }
+
+  private writeChanges(changes: PreferenceChanges) {
+    const storage = this.storage;
+    if (!storage) return;
+    const temporary = storage.writeChanges(changes) ?? [];
+    const saved =
+      storage === this.browser
+        ? preferenceKeys.filter((key) => changes[key] !== undefined && !temporary.includes(key))
+        : [];
+    if (saved.length && !temporary.length) showSavedToast(saved, 'in this browser');
+    else toast.dismiss(saveToastId);
+    return { saved, temporary };
   }
 
   get browserCopyChoices() {
@@ -162,13 +189,7 @@ class Preferences {
         if (current?.value !== value || current.temporary) changes[key] = value;
       }
       if (!Object.keys(changes).length) return;
-      const temporary = destination.writeChanges(changes) ?? [];
-      return {
-        temporary,
-        saved: preferenceKeys.filter(
-          (key) => changes[key] !== undefined && !temporary.includes(key),
-        ),
-      };
+      return this.writeChanges(changes);
     };
     return {
       isCurrent,

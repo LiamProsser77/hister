@@ -256,6 +256,7 @@ export interface PreferenceChoice {
   value?: PreferenceValue;
   temporary: boolean;
   ambiguous?: boolean;
+  saveStatus?: 'saving' | 'save-error' | 'conflict';
 }
 
 export type PreferenceChanges = Partial<Record<PreferenceKey, PreferenceValue | null>>;

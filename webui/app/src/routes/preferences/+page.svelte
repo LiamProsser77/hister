@@ -104,7 +104,7 @@
           {/if}
         </p>
       {/if}
-      <PreferenceStatus />
+      <PreferenceStatus sessionOnly />
       <form onsubmit={exportPreferences} class="space-y-2">
         <div class="flex flex-wrap gap-2">
           <Button type="submit" variant="outline" size="sm" disabled={!exportChoices}>

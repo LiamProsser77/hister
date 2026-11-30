@@ -1733,6 +1733,10 @@
                       ? 'text-nogon-indigo'
                       : 'text-text-brand-muted hover:text-nogon-indigo'}"
                     aria-pressed={semanticOn}
+                    aria-describedby={preferences.read('useSemanticSearch').saveStatus &&
+                    !actionsDropdownOpen
+                      ? 'semantic-save-status'
+                      : props['aria-describedby']}
                     aria-label="Toggle semantic search"
                   >
                     <Sparkles class="size-3.5" />
@@ -1768,6 +1772,10 @@
           {/if}
         </div>
       </div>
+      {#if semanticAvailable && !actionsDropdownOpen}
+        <PreferenceStatus preferenceKey="useSemanticSearch" id="semantic-save-status" />
+      {/if}
+      <PreferenceStatus preferenceKey="openSearchPanel" />
       <QuerySuggestions
         id={querySuggestionListId}
         floating={false}
@@ -2118,7 +2126,7 @@
                   >
                     <div class="space-y-3">
                       <PreferenceGroup group="search" />
-                      <PreferenceStatus />
+                      <PreferenceStatus sessionOnly />
                       <a
                         href={resolve('/preferences')}
                         class="font-inter text-nogon-indigo inline-block text-xs font-semibold underline underline-offset-2"

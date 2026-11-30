@@ -2,6 +2,7 @@
   import { Button } from '@nogon/components/ui/button';
   import { preferenceFields, preferenceValueLabel, type PreferenceKey } from '#lib/preferences.js';
   import { getPreferences } from '#lib/preferences.svelte.js';
+  import PreferenceStatus from './PreferenceStatus.svelte';
 
   let {
     preferenceKey,
@@ -12,6 +13,8 @@
   const sourceId = $props.id();
   const field = $derived(preferenceFields[preferenceKey]);
   const preference = $derived(preferences.read(preferenceKey));
+  const saveId = `${sourceId}-save`;
+  const describedBy = $derived(preference.saveStatus ? `${sourceId} ${saveId}` : sourceId);
   const defaultLabel = $derived(preferenceValueLabel(preferenceKey, preference.defaultValue));
   const disabled = $derived(contextDisabled || !preferences.canEdit(preferenceKey));
   let draft = $state<number>();
@@ -57,7 +60,7 @@
     <input
       type="checkbox"
       checked={preference.value === true}
-      aria-describedby={sourceId}
+      aria-describedby={describedBy}
       {disabled}
       onchange={(event) => preferences.set(preferenceKey, event.currentTarget.checked)}
       onkeydown={keepControlKeys}
@@ -77,7 +80,7 @@
       value={rangeValue}
       aria-label={field.label}
       aria-valuetext={rangeLabel}
-      aria-describedby={sourceId}
+      aria-describedby={describedBy}
       {disabled}
       oninput={(event) => (draft = event.currentTarget.valueAsNumber)}
       onchange={() => {
@@ -99,7 +102,7 @@
     <select
       class="border-brutal-border bg-card-surface text-text-brand rounded-sm border px-2 py-1.5 text-sm"
       value={preference.overridden ? preference.value : ''}
-      aria-describedby={sourceId}
+      aria-describedby={describedBy}
       {disabled}
       onchange={(event) => preferences.select(preferenceKey, event.currentTarget.value)}
       onkeydown={keepControlKeys}
@@ -120,8 +123,12 @@
     size="sm"
     disabled={!preferences.editable}
     aria-label={`Use default for ${field.label}`}
+    aria-describedby={describedBy}
     onclick={() => preferences.reset(preferenceKey)}
   >
     Use default
   </Button>
+{/if}
+{#if preference.saveStatus}
+  <PreferenceStatus {preferenceKey} id={saveId} />
 {/if}

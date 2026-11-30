@@ -38,4 +38,4 @@
     </DropdownMenu.RadioItem>
   {/each}
 </DropdownMenu.RadioGroup>
-<PreferenceStatus />
+<PreferenceStatus preferenceKey={theme.saveStatus ? 'theme' : undefined} />

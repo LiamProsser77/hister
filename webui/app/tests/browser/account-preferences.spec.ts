@@ -47,6 +47,115 @@ function importChoices(overrides: Record<string, unknown>) {
   return importFile(JSON.stringify({ format: 'nogon-preferences', version: 1, overrides }));
 }
 
+test('browser preference edits and resets share one save confirmation toast', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/preferences');
+  const notifications = page.getByRole('region', { name: /Notifications/ }).getByRole('listitem');
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+  await expect(theme).toBeEnabled();
+  await expect(notifications).toHaveCount(0);
+  await theme.selectOption('dark');
+  await expect(notifications).toHaveText(['Saved “Theme” in this browser.']);
+  await page.getByRole('checkbox', { name: 'Show line numbers' }).check();
+  await expect(notifications).toHaveText(['Saved “Show line numbers” in this browser.']);
+  await theme.selectOption('');
+  await expect(notifications).toHaveText(['Saved “Theme” in this browser.']);
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: 'Show line numbers' })).toBeChecked();
+  await expect(theme).toHaveValue('');
+  await expect(notifications).toHaveCount(0);
+});
+
+async function failFirstSave(page: Page) {
+  const release = Promise.withResolvers<void>();
+  const patches: unknown[] = [];
+  let overrides = {};
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      patches.push(changes);
+      if (patches.length === 1) {
+        await release.promise;
+        return route.fulfill({ status: 503 });
+      }
+      overrides = changes;
+    }
+    return route.fulfill({ json: { user_id: 7, revision: String(patches.length), overrides } });
+  });
+  return { release, patches };
+}
+
+for (const surface of ['code preview', 'My preferences'] as const) {
+  test(`${surface} shows a pending or failed save beside the edited code display option`, async ({
+    page,
+  }) => {
+    await mockAPI(page, { config: alice });
+    await page.route('**/api/preview?*', (route) =>
+      route.fulfill({
+        json: {
+          template: 'code',
+          content: JSON.stringify({ text: 'const value = 7;', syntax: 'javascript' }),
+        },
+      }),
+    );
+    const { release, patches } = await failFirstSave(page);
+    const direct = surface === 'code preview';
+    await page.goto(direct ? previewPath('file:///notes/example.js') : '/preferences');
+    const options = direct
+      ? page.getByRole('group', { name: 'Code display options' })
+      : page.getByRole('region', { name: 'Previews', exact: true });
+    const numbers = options.getByRole('checkbox', { name: 'Show line numbers' });
+    const wrap = options.getByRole('checkbox', { name: 'Wrap lines' });
+    try {
+      await numbers.check();
+      await expect(options.getByRole('status')).toContainText('Show line numbers');
+      await expect(numbers).toHaveAccessibleDescription(/Saving/);
+      await expect(wrap).not.toHaveAccessibleDescription(/Saving/);
+    } finally {
+      release.resolve();
+    }
+    await expect(options.getByRole('alert')).toContainText('Show line numbers');
+    await expect(numbers).toHaveAccessibleDescription(/Could not save/);
+    await expect(wrap).not.toHaveAccessibleDescription(/Could not save/);
+    await options.getByRole('button', { name: /Retry save/ }).click();
+    await expect(options.getByRole('alert')).toHaveCount(0);
+    await expect(numbers).toBeEnabled();
+    await page.reload();
+    await expect(numbers).toBeChecked();
+    expect(patches).toEqual([{ showLineNumbers: true }, { showLineNumbers: true }]);
+  });
+}
+
+test('the inline semantic toggle reports a failed save and retries it in place', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { ...alice, semanticEnabled: true } });
+  const { release, patches } = await failFirstSave(page);
+  await page.goto('/?q=article');
+  const toggle = page.getByRole('button', { name: 'Toggle semantic search' });
+  const confirmation = page.getByText('Saved “Use semantic search” to your account.', {
+    exact: true,
+  });
+  try {
+    await toggle.click();
+    await expect(toggle).toHaveAccessibleDescription(/Saving.*Use semantic search/);
+    await expect(confirmation).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await expect(toggle).toHaveAccessibleDescription(/Could not save.*Use semantic search/);
+  await expect(page.getByRole('alert')).toContainText('Use semantic search');
+  await expect(confirmation).toHaveCount(0);
+  await page.getByRole('button', { name: /Retry save/ }).click();
+  await expect(confirmation).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(toggle).toBeEnabled();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(confirmation).toHaveCount(0);
+  expect(patches).toEqual([{ useSemanticSearch: true }, { useSemanticSearch: true }]);
+});
+
 for (const scope of ['account', 'browser'] as const) {
   test(`a failed initial configuration read can recover ${scope} preferences without reloading`, async ({
     page,
@@ -192,6 +301,9 @@ test('an account import reviews concurrent changes and saves the selected fields
   await expect
     .poll(() => patches)
     .toEqual([{ revision: 'updated', changes: { showSuggestions: false, semanticWeight: 0 } }]);
+  await expect(
+    page.getByText('Saved 2 preferences to your account.', { exact: true }),
+  ).toBeVisible();
   await choosePreferenceFile(page, importChoices({ theme: 'system' }));
   await theme.check();
   Object.assign(config, { userId: 8, username: 'bob' });
@@ -480,7 +592,9 @@ test('account exports use confirmed account overrides and wait for failed saves 
   expect(await exportedPreferences(page)).toEqual(file);
   try {
     await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
-    await expect(page.getByText('Saving preferences…')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveAccessibleDescription(
+      /Saving/,
+    );
     await expect(button).toBeDisabled();
   } finally {
     firstSave.resolve();
@@ -1413,14 +1527,14 @@ test('a failed account save can be retried without writing the browser preferenc
   const control = await openPreferences(page);
   try {
     await control.check();
-    await expect(page.getByText('Saving preferences…')).toBeVisible();
+    await expect(control).toHaveAccessibleDescription(/Saving/);
     await page.getByRole('link', { name: 'My preferences', exact: true }).click();
     await expect(page).toHaveURL('/preferences');
-    await expect(page.getByText('Saving preferences…')).toBeVisible();
+    await expect(control).toHaveAccessibleDescription(/Saving/);
   } finally {
     release.resolve();
   }
-  await expect(page.getByText('Could not save account preferences.')).toBeVisible();
+  await expect(control).toHaveAccessibleDescription(/Could not save/);
   await expect(control).toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem('hister-show-suggestions'))).toBeNull();
   await page.getByRole('button', { name: 'Retry save' }).click();
@@ -1528,6 +1642,7 @@ for (const interruptRead of [false, true]) {
     await expect(theme).toBeEnabled();
     await expect(theme).toHaveValue('dark');
     await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
+    await expect(page.getByText('Saved “Theme” to your account.', { exact: true })).toBeVisible();
   });
 }
 
@@ -1762,6 +1877,7 @@ test('the device theme and temporary changes work when storage reads are denied'
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   await theme.selectOption('light');
   await expect(page.getByText('Changes apply to this tab', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved “Theme” in this browser.', { exact: true })).toHaveCount(0);
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   expect(await exportedPreferences(page)).toEqual({
     format: 'nogon-preferences',
@@ -1806,6 +1922,9 @@ test('browser theme edits update guest tabs and leave an open account theme alon
   await expect(theme(accountTab)).toHaveValue('light');
   await theme(page).selectOption('dark');
   await expect(theme(guestTab)).toHaveValue('dark');
+  await expect(guestTab.getByText('Saved “Theme” in this browser.', { exact: true })).toHaveCount(
+    0,
+  );
   await expect(guestTab.locator('html')).toHaveCSS('color-scheme', 'dark');
   await expect(accountTab.locator('html')).toHaveCSS('color-scheme', 'light');
   await theme(guestTab).selectOption('');

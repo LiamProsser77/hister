@@ -87,7 +87,7 @@ export class BrowserPreferences {
     return temporary;
   }
 
-  write(key: PreferenceKey, value: PreferenceValue | null) {
+  private write(key: PreferenceKey, value: PreferenceValue | null) {
     const field = preferenceFields[key];
     const stored = value ?? ('resetMarker' in field ? field.resetMarker : null);
     let temporary = true;
