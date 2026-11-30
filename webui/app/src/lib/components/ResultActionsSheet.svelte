@@ -209,7 +209,7 @@
               Stops prioritizing this result for “{query}”. The document remains indexed.
             </p>
           {/if}
-          {#if !pinned}
+          {#if onDelete}
             <hr class="border-border-brand-muted my-1" />
             <Button
               variant="outline"

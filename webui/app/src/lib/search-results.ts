@@ -93,16 +93,29 @@ export function removeSearchResults(
       .filter(matches)
       .map((doc) => doc.url),
   );
-  const keepDocument = (doc: SearchResult) => !removedURLs.has(doc.url);
+  return filterSearchResults(results, (url) => !removedURLs.has(url), removedURLs.size);
+}
 
+export function removeSearchResultByID(results: SearchResults, id: string): SearchResults {
+  const indexed = (doc: SearchResult) => doc.id === id;
+  const counted = results.documents?.some(indexed) || results.history?.some(indexed);
+  return filterSearchResults(results, (_url, documentID) => documentID !== id, counted ? 1 : 0);
+}
+
+function filterSearchResults(
+  results: SearchResults,
+  keep: (url: string, id?: string) => boolean,
+  removedCount: number,
+): SearchResults {
+  const keepDocument = (doc: SearchResult) => keep(doc.url, doc.id);
   return {
     ...results,
     documents: results.documents?.filter(keepDocument),
     history: results.history?.filter(keepDocument),
-    semantic_hits: results.semantic_hits?.filter(
-      (hit) => !removedURLs.has(hit.document?.url ?? hit.doc_id.replace(/^\d+:/, '')),
+    semantic_hits: results.semantic_hits?.filter((hit) =>
+      keep(hit.document?.url ?? hit.doc_id.replace(/^\d+:/, ''), hit.document?.id || hit.doc_id),
     ),
-    total: results.total === undefined ? undefined : Math.max(0, results.total - removedURLs.size),
+    total: results.total === undefined ? undefined : Math.max(0, results.total - removedCount),
     facets: undefined,
   };
 }

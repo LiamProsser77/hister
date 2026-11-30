@@ -60,8 +60,15 @@ export async function mockAPI(
         historyEnabled: true,
         colorScheme: 'automatic',
         search: {
-          version: 0,
-          fields: [],
+          version: 4,
+          fields: [
+            {
+              name: 'id',
+              label: 'Document ID',
+              description: 'Match an exact document ID',
+              kind: 'document_id',
+            },
+          ],
           facets: [],
           sort: { field: '', label: '', description: '', options: [] },
           valueSets: {},

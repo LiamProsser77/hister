@@ -73,6 +73,9 @@ func TestCapabilitiesContainOnlyVisibleFields(t *testing.T) {
 	for _, field := range capabilities.Fields {
 		fieldsByName[field.Name] = field
 	}
+	if id := fieldsByName["id"]; id.Kind != FieldKindDocumentID {
+		t.Fatalf("public id field kind = %q, want %q", id.Kind, FieldKindDocumentID)
+	}
 	for _, facet := range capabilities.Facets {
 		field := fieldsByName[facet.QueryField]
 		if field.Facet != facet.Name {

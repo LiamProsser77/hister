@@ -1115,7 +1115,7 @@ test('a guest can restore the single result prompt and remember the choice from 
   await openActions(page);
   await page.getByRole('button', { name: 'Delete result', exact: true }).click();
   await expect(page.locator('[data-result]')).toHaveCount(0);
-  expect(requests).toEqual([{ query: `url:"${original}"` }]);
+  expect(requests).toEqual([{ query: 'id:"document-1"' }]);
 
   await page.goto('/preferences');
   await page.getByRole('button', { name: `Use default for ${confirmDeleteLabel}` }).click();
@@ -1260,49 +1260,165 @@ test('an open single result confirmation is dismissed when the account changes',
   expect(writes).toEqual([]);
 });
 
-test('the delete action removes the selected result even when a page arrives late', async ({
-  page,
-  isMobile,
-}) => {
-  await mockAPI(page);
-  const doc = { url: original, title: preview.title, domain: 'example.com' };
-  let sendLatePage: (() => void) | undefined;
-  await page.routeWebSocket('**/search', (socket) => {
-    socket.onMessage((message) => {
-      if (JSON.parse(String(message)).page_key === 'next') {
-        sendLatePage = () => socket.send(JSON.stringify({ documents: [doc], total: 1 }));
-      } else {
-        socket.send(JSON.stringify({ documents: [doc], total: 1, page_key: 'next' }));
-      }
+for (const confirm of [true, false]) {
+  test(`deleting one of two results with the same URL preserves the other ${confirm ? 'with' : 'without'} confirmation`, async ({
+    page,
+  }) => {
+    const url = String.raw`${original}/"Draft"\Page*? (OR) | end`;
+    const personal = {
+      id: `7:${url}`,
+      url,
+      title: 'My copy',
+      domain: 'example.com',
+    };
+    const shared = { ...personal, id: url, title: 'Shared copy' };
+    await mockAPI(page, {
+      config: {
+        authMode: 'user',
+        userId: 7,
+        username: 'admin',
+        hotkeys: { delete: 'delete_result', arrowdown: 'select_next_result' },
+      },
     });
+    await page.route('**/api/preferences', (route) =>
+      route.fulfill({
+        json: { user_id: 7, revision: '1', overrides: { confirmDeleteResult: confirm } },
+      }),
+    );
+    let sendLatePage: (() => void) | undefined;
+    await page.routeWebSocket('**/search', (socket) => {
+      socket.onMessage((message) => {
+        if (JSON.parse(String(message)).page_key === 'next') {
+          sendLatePage = () => socket.send(JSON.stringify({ documents: [personal] }));
+        } else {
+          socket.send(
+            JSON.stringify({ documents: [shared, personal], total: 2, page_key: 'next' }),
+          );
+        }
+      });
+    });
+    const requests: unknown[] = [];
+    await page.route('**/api/delete', (route) => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { deleted: 1 } });
+    });
+    await page.goto('/?q=article');
+    await expect.poll(() => !!sendLatePage).toBe(true);
+    const titles = page.locator('[data-result-link]');
+    await expect(titles).toHaveText(['Shared copy', 'My copy']);
+    const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
+    if (confirm) {
+      const chooseDelete = async () => {
+        await page.getByRole('button', { name: 'Actions for My copy', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete result', exact: true }).click();
+      };
+      await chooseDelete();
+      await expect(prompt).toContainText(url);
+      await expect(prompt).toContainText(personal.title);
+      await prompt.getByRole('button', { name: 'No', exact: true }).click();
+      await expect(titles).toHaveCount(2);
+      expect(requests).toEqual([]);
+      await chooseDelete();
+      await prompt.getByRole('button', { name: 'Yes, delete', exact: true }).click();
+    } else {
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('.result-card-active [data-result-link]')).toHaveText('My copy');
+      await page.keyboard.press('Delete');
+      await expect(prompt).toHaveCount(0);
+    }
+    await expect(titles).toHaveText(['Shared copy']);
+    sendLatePage!();
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await expect(page.getByText('1 result', { exact: true })).toBeVisible();
+    await expect(titles).toHaveText(['Shared copy']);
+    expect(requests).toEqual([
+      { query: String.raw`id:"7:${original}/\"Draft\"\\Page*? (OR) | end"` },
+    ]);
   });
-  const requests: unknown[] = [];
-  await page.route('**/api/delete', async (route) => {
-    requests.push(route.request().postDataJSON());
-    await route.fulfill({ json: { deleted: 1 } });
+}
+
+test('a result stays visible until the server confirms exactly one deletion', async ({ page }) => {
+  await mockAPI(page);
+  await page.addInitScript(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
+  await page.goto('/?q=article');
+  for (const body of [
+    'Sign in to continue.',
+    '{"deleted":0}',
+    '{"deleted":2}',
+    '{"deleted":"1"}',
+  ]) {
+    await page.route('**/api/delete', (route) => route.fulfill({ body }), { times: 1 });
+    await openActions(page);
+    await page.getByRole('button', { name: 'Delete result', exact: true }).click();
+    await expect(
+      page.getByText(
+        body === '{"deleted":0}'
+          ? 'Document not found or unavailable for deletion.'
+          : 'Could not confirm deletion. Refresh the results before trying again.',
+      ),
+    ).toBeVisible();
+    await expect(page.locator('[data-result-link]')).toHaveText(preview.title);
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  }
+});
+
+test('an older server without the id filter cannot receive a single result deletion', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    config: {
+      hotkeys: { delete: 'delete_result' },
+      search: {
+        version: 3,
+        fields: [],
+        facets: [],
+        sort: { field: '', options: [] },
+        valueSets: {},
+      },
+    },
+  });
+  await page.addInitScript(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/delete')) requests.push(request.url());
   });
   await page.goto('/?q=article');
-  await expect.poll(() => !!sendLatePage).toBe(true);
   await openActions(page);
-  const actions = isMobile
-    ? page.getByRole('dialog', { name: 'Result actions', exact: true })
-    : page.getByRole('menu');
-  await actions.getByRole('button', { name: 'Delete result', exact: true }).click();
-  const confirmation = page.getByRole('dialog', { name: 'Delete result', exact: true });
-  await expect(confirmation).toContainText(original);
-  await expect(actions).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete result', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('dialog', { name: 'Delete result' })).toHaveCount(0);
+  await expect(page.locator('[data-result-link]')).toHaveText(preview.title);
   expect(requests).toEqual([]);
-  await confirmation.getByRole('button', { name: 'No', exact: true }).click();
-  await expect(page.locator('[data-result]')).toHaveCount(1);
+});
+
+test('a history result without a document ID cannot delete an indexed copy', async ({ page }) => {
+  await mockAPI(page, { config: { hotkeys: { delete: 'delete_result' } } });
+  await page.addInitScript(() => localStorage.setItem('hister-skip-delete-confirm', 'true'));
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage(() =>
+      socket.send(
+        JSON.stringify({
+          documents: [],
+          history: [{ url: original, title: preview.title }],
+          total: 0,
+        }),
+      ),
+    );
+  });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/delete')) requests.push(request.url());
+  });
+  await page.goto('/?q=article');
   await openActions(page);
-  await actions.getByRole('button', { name: 'Delete result', exact: true }).click();
-  await confirmation.getByRole('button', { name: 'Yes, delete', exact: true }).click();
-  await expect(page.locator('[data-result]')).toHaveCount(0);
-  sendLatePage!();
-  await page.getByRole('button', { name: 'Actions', exact: true }).click();
-  await expect(page.getByText('0 results', { exact: true })).toBeVisible();
-  await expect(page.locator('[data-result]')).toHaveCount(0);
-  expect(requests).toEqual([{ query: `url:"${original}"` }]);
+  await expect(page.getByRole('button', { name: 'Forget for this query' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete result' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('dialog', { name: 'Delete result' })).toHaveCount(0);
+  await expect(page.locator('[data-result-link]')).toHaveText(preview.title);
+  expect(requests).toEqual([]);
 });
 
 test('changing viewport closes the previous menu and fits the new layout', async ({ page }) => {

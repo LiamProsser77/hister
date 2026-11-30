@@ -15,11 +15,12 @@ import (
 	"github.com/asciimoo/nogon/server/document"
 )
 
-const Version = 3
+const Version = 4
 
 type FieldKind string
 
 const (
+	FieldKindDocumentID   FieldKind = "document_id"
 	FieldKindText         FieldKind = "text"
 	FieldKindKeyword      FieldKind = "keyword"
 	FieldKindEnum         FieldKind = "enum"
@@ -148,6 +149,7 @@ var fields = []FieldDefinition{
 	{Name: "site", Label: "Site", Description: "Match a domain and its subdomains", Kind: FieldKindSite, IndexField: "domain", Visible: true},
 	{Name: "has", Label: "Has value", Description: "Find documents with a nonempty field or metadata value", Kind: FieldKindExists, ValueSet: "presence_fields", Visible: true},
 	{Name: "title", Label: "Title", Description: "Search only page titles", Kind: FieldKindText, IndexField: "title", Weight: 12, Visible: true, Phrase: true, DefaultSearch: true},
+	{Name: "id", Label: "Document ID", Description: "Match an exact document ID from a search result", Kind: FieldKindDocumentID, IndexField: "_id", Visible: true},
 	{Name: "url", Label: "URL", Description: "Search only page addresses", Kind: FieldKindKeyword, IndexField: "url", Weight: 4, Visible: true, NormalizeFilePath: true, DefaultWildcard: true},
 	{Name: "url_re", Label: "URL regexp", Description: "Search page addresses with a Go regular expression", Kind: FieldKindRegexp, IndexField: "url", Weight: 4, Visible: true},
 	{Name: "text", Label: "Text", Description: "Search only document content", Kind: FieldKindText, IndexField: "text", Weight: 1, Visible: true, Phrase: true, DefaultSearch: true},

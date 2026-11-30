@@ -80,6 +80,12 @@ func RemoveStandaloneWildcards(s string) string {
 	if err != nil {
 		return s
 	}
+	// Semantic hits are merged separately and cannot enforce a document ID filter.
+	for _, token := range tokens {
+		if token.Type == TokenField && token.Value == "id" {
+			return ""
+		}
+	}
 	root, err := parseExpression(tokens)
 	if err != nil {
 		return s
@@ -399,6 +405,8 @@ func buildValueQuery(fieldName, value string, phrase bool, now time.Time) query.
 	}
 	if field, ok := searchschema.Field(fieldName); ok {
 		switch field.Kind {
+		case searchschema.FieldKindDocumentID:
+			return bleve.NewDocIDQuery([]string{value})
 		case searchschema.FieldKindSite:
 			return buildSiteQuery(field, value)
 		case searchschema.FieldKindExists:

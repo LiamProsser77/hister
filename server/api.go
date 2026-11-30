@@ -812,7 +812,7 @@ func init() {
 			Method:       POST,
 			CSRFRequired: true,
 			Handler:      serveDelete,
-			Description:  "Delete documents matching a search query. Non-admin users are restricted to their own documents.",
+			Description:  "Delete documents matching a search query. Use the id filter to delete a single search result by its exact document ID. Non-admin users are restricted to their own documents.",
 			JSONSchema: []*JSONSchemaField{
 				{
 					Name:        "query",

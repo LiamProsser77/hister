@@ -1870,7 +1870,7 @@ func (i *Indexer) Delete(id string) error {
 	return nil
 }
 
-func (i *Indexer) DeleteByQuery(text string, userID *uint, onDelete func(url string, userID uint)) (int, error) {
+func (i *Indexer) DeleteByQuery(text string, userID *uint, beforeDelete func(userID uint, url string) error) (int, error) {
 	q, err := documentMutationQuery(text, userID)
 	if err != nil {
 		return 0, err
@@ -1895,24 +1895,24 @@ func (i *Indexer) DeleteByQuery(text string, userID *uint, onDelete func(url str
 		if n == 0 {
 			break
 		}
+		// Clear associated history first so a cleanup failure leaves the documents available for retry.
+		if beforeDelete != nil {
+			for _, h := range res.Hits {
+				url, _ := h.Fields["url"].(string)
+				uid, _ := h.Fields["user_id"].(float64)
+				if url != "" {
+					if err := beforeDelete(uint(uid), url); err != nil {
+						return count, err
+					}
+				}
+			}
+		}
 		batch := newMultiBatch(i)
 		for _, h := range res.Hits {
 			batch.Delete(h.ID)
 		}
 		if err := batch.Save(); err != nil {
 			return count, err
-		}
-		if onDelete != nil {
-			for _, h := range res.Hits {
-				url, _ := h.Fields["url"].(string)
-				uid := uint(0)
-				if u, ok := h.Fields["user_id"].(float64); ok {
-					uid = uint(u)
-				}
-				if url != "" {
-					onDelete(url, uid)
-				}
-			}
 		}
 		count += n
 		searchAfter = res.Hits[n-1].Sort

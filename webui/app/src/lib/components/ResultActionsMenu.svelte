@@ -231,7 +231,7 @@
               </p>
             {/if}
           </div>
-          {#if !pinned}
+          {#if onDelete}
             <hr />
             <Button
               variant="outline"

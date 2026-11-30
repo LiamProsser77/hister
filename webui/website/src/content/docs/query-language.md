@@ -66,6 +66,7 @@ You can search within specific fields using the `field:value` syntax:
 - **title:** - Search in page titles only
 - **text:** - Search in page content only
 - **url:** - Search in URLs only (bare file paths without `://` are automatically resolved to absolute `file://` URLs)
+- **id:** Match the exact document ID from a search result, for example `id:"7:https://example.com/article"`. IDs are case sensitive. The characters `*` and `?` match themselves. Inside quotes, write `\"` for a quote and `\\` for a backslash.
 - **url_re:** Search URLs with a Go regular expression
 - **domain:** - Search in domain names only
 - **site:** Match a domain and its subdomains, ignoring letter case

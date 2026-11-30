@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/indexer"
 	"github.com/asciimoo/nogon/server/indexer/searchschema"
 	"github.com/asciimoo/nogon/server/metrics"
@@ -294,6 +295,100 @@ func TestPublicModeProtectsWriteRoutes(t *testing.T) {
 				t.Fatalf("%s %s status = %d, want %d", tt.method, tt.target, rec.Code, http.StatusForbidden)
 			}
 		})
+	}
+}
+
+func TestDeleteDocumentPreservesOtherOwnersCopiesAndHistory(t *testing.T) {
+	_, handler, idx, admin := newUserDeletionTestServer(t)
+	alice := testutil.CreateUser(t, "alice")
+	const shared = "https://example.com/article?edition=1&part=2"
+	for _, owner := range []uint{0, alice.ID, admin.ID} {
+		if err := idx.Add(&document.Document{URL: shared, Title: "Article", Text: "Article body", UserID: owner, Processed: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := model.UpdateHistory(owner, "article", shared, "Article"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(token, id string, dryRun bool, wantCount int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"query":%q,"dry_run":%t}`, fmt.Sprintf("id:%q", id), dryRun)
+		response := testutil.ServeHTTP(t, handler, http.MethodPost, "/api/delete", strings.NewReader(body), map[string]string{
+			"Authorization": "Bearer " + token, "Origin": "nogon://", "Content-Type": "application/json",
+		})
+		key := "deleted"
+		if dryRun {
+			key = "matched"
+		}
+		var counts map[string]int
+		if err := json.Unmarshal(response.Body.Bytes(), &counts); response.Code != http.StatusOK || err != nil || len(counts) != 1 {
+			t.Fatalf("delete %q: status %d, body %s", id, response.Code, response.Body)
+		}
+		if got, ok := counts[key]; !ok || got != wantCount {
+			t.Fatalf("delete %q: %s = %v, want %d", id, key, counts, wantCount)
+		}
+	}
+	check := func(owner uint, present bool) {
+		t.Helper()
+		if got := idx.GetByDocID(document.GetDocID(owner, shared)); (got != nil) != present {
+			t.Errorf("owner %d document present = %t, want %t", owner, got != nil, present)
+		}
+		items, err := model.GetURLsByQuery(owner, "article")
+		if err != nil || (present && (len(items) != 1 || items[0].URL != shared)) || (!present && len(items) != 0) {
+			t.Errorf("owner %d history = %v, error = %v, want URL present = %t", owner, items, err, present)
+		}
+	}
+	remove(admin.Token, "*", false, 0)
+	remove(alice.Token, shared, false, 0)
+	remove(alice.Token, document.GetDocID(admin.ID, shared), false, 0)
+	remove(admin.Token, document.GetDocID(admin.ID, shared), true, 1)
+	check(admin.ID, true)
+	remove(admin.Token, document.GetDocID(admin.ID, shared), false, 1)
+	check(admin.ID, false)
+	check(alice.ID, true)
+	check(0, true)
+	remove(admin.Token, document.GetDocID(admin.ID, shared), false, 0)
+	remove(alice.Token, document.GetDocID(alice.ID, shared), false, 1)
+	check(alice.ID, false)
+	check(0, true)
+	remove(admin.Token, shared, false, 1)
+	check(0, false)
+}
+
+func TestDeleteDocumentCanRetryAfterHistoryCleanupFailure(t *testing.T) {
+	_, handler, idx, admin := newUserDeletionTestServer(t)
+	doc := &document.Document{URL: "https://example.com/article", Text: "Article", UserID: admin.ID, Processed: true}
+	if err := idx.Add(doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UpdateHistory(admin.ID, "article", doc.URL, "Article"); err != nil {
+		t.Fatal(err)
+	}
+	remove := func() int {
+		response := testutil.ServeHTTP(t, handler, http.MethodPost, "/api/delete",
+			strings.NewReader(fmt.Sprintf(`{"query":%q}`, "id:"+doc.ID())), map[string]string{
+				"Authorization": "Bearer " + admin.Token, "Origin": "nogon://", "Content-Type": "application/json",
+			})
+		return response.Code
+	}
+	if err := model.DB.Migrator().RenameTable("history_links", "unavailable_history_links"); err != nil {
+		t.Fatal(err)
+	}
+	if status := remove(); status != http.StatusInternalServerError {
+		t.Fatalf("deletion with unavailable history returned %d", status)
+	}
+	if err := model.DB.Migrator().RenameTable("unavailable_history_links", "history_links"); err != nil {
+		t.Fatal(err)
+	}
+	if idx.GetByDocID(doc.ID()) == nil {
+		t.Fatal("document was removed before its history could be cleared")
+	}
+	if status := remove(); status != http.StatusOK {
+		t.Fatalf("retry returned %d", status)
+	}
+	items, err := model.GetURLsByQuery(admin.ID, "article")
+	if err != nil || len(items) != 0 || idx.GetByDocID(doc.ID()) != nil {
+		t.Fatalf("retry did not clear the document and its history: %v, %v", items, err)
 	}
 }
 

@@ -99,6 +99,10 @@ export function appendQueryFilters(query: string, filters: string[], syntax?: Qu
   return [base, ...filters, directive].filter(Boolean).join(' ');
 }
 
+export function quoteQueryValue(value: string): string {
+  return `"${value.replace(/["\\]/g, '\\$&')}"`;
+}
+
 export function toggleQueryFilter(
   query: string,
   field: string,
@@ -110,8 +114,6 @@ export function toggleQueryFilter(
   );
   if (matches.length > 0) return removeQueryFilters(query, matches, syntax) || '*';
   const escapedValue =
-    /[\s"\\()|]/.test(value) || value.startsWith('-')
-      ? `"${value.replace(/["\\]/g, '\\$&')}"`
-      : value;
+    /[\s"\\()|]/.test(value) || value.startsWith('-') ? quoteQueryValue(value) : value;
   return appendQueryFilters(query, [`${field}:${escapedValue}`], syntax);
 }

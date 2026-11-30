@@ -19,12 +19,17 @@
     isIMEKeyboardEvent,
   } from '#lib/search.js';
   import { fetchConfig, apiFetch, getUserId } from '#lib/api.js';
+  import { deleteDocuments } from '#lib/document-delete.js';
   import PreferenceStatus from '#lib/components/PreferenceStatus.svelte';
   import PreferenceGroup from '#lib/components/PreferenceGroup.svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import { createDebouncer } from '#lib/debounce.js';
   import { ResultLinks, ResultState } from '#lib/result-state.svelte.js';
-  import { mergeSearchResults, removeSearchResults } from '#lib/search-results.js';
+  import {
+    mergeSearchResults,
+    removeSearchResultByID,
+    removeSearchResults,
+  } from '#lib/search-results.js';
   import { publicConfig, showHelp } from '#lib/stores.js';
   import { hotkeyDescriptions } from '#lib/hotkeys.js';
   import type {
@@ -43,7 +48,12 @@
     timeFilters,
   } from '#lib/time-filters.js';
   import { emptySearchCapabilities, valuesForFacet } from '#lib/search-schema.js';
-  import { queryFilters, removeQueryFilters, toggleQueryFilter } from '#lib/query-filters.js';
+  import {
+    queryFilters,
+    quoteQueryValue,
+    removeQueryFilters,
+    toggleQueryFilter,
+  } from '#lib/query-filters.js';
   import type { QueryFilter } from '#lib/query-filters.js';
   import type { SearchCapabilities, SearchFacetDefinition } from '#lib/search-schema.js';
   import {
@@ -231,9 +241,15 @@
   );
   const isSearchLoading = $derived(searchPending && connectionState !== 'disconnected');
 
-  let pendingDeletion = $state<{ url: string; userId?: number }>();
+  let pendingDeletion = $state<{ id: string; url: string; title: string; userId?: number }>();
+  const canDeleteByID = $derived(
+    $publicConfig?.canWrite &&
+      $publicConfig.search?.fields.some(
+        (field) => field.name === 'id' && field.kind === 'document_id',
+      ),
+  );
   const sameDeleteOwner = $derived(
-    $publicConfig?.canWrite && pendingDeletion?.userId === $publicConfig.userId,
+    canDeleteByID && pendingDeletion?.userId === $publicConfig?.userId,
   );
   const canRememberDeleteChoice = $derived(preferences.canEdit('confirmDeleteResult'));
   let deleteConfirmSkip = $state(false);
@@ -870,43 +886,39 @@
     }, 6000);
   }
 
-  async function deleteResult(url: string) {
-    const res = await apiFetch('/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query: 'url:"' + url.replaceAll('"', '\\"') + '"',
-      }),
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      setDeleteError(text || 'Delete failed.');
-      return;
+  async function deleteResult(id: string) {
+    const unconfirmed = 'Could not confirm deletion. Refresh the results before trying again.';
+    try {
+      const count = await deleteDocuments(`id:${quoteQueryValue(id)}`);
+      if (count === 1) {
+        if (lastResults) applyResultRemoval(removeSearchResultByID(lastResults, id));
+      } else {
+        setDeleteError(
+          count === 0 ? 'Document not found or unavailable for deletion.' : unconfirmed,
+        );
+      }
+    } catch {
+      setDeleteError(unconfirmed);
     }
-    const data = await res.json();
-    if (!data.deleted) {
-      setDeleteError('Document not found in index. Run "nogon reindex" to fix stale entries.');
-      return;
-    }
-    removeResult(url);
   }
 
   function deleteSelectedResult(e?: KeyboardEvent) {
     if (e) e.preventDefault();
-    const links = document.querySelectorAll<HTMLAnchorElement>('[data-result] [data-result-link]');
-    const link = links[highlightIdx];
-    if (!link) return;
-    const url = link.getAttribute('data-result-link') ?? link.getAttribute('href');
-    if (url) requestDelete(url);
+    if (hasResults && !previewState.fullscreen) requestDelete(displayResults[highlightIdx]);
   }
 
-  function requestDelete(url: string) {
-    if (!$publicConfig?.canWrite) return;
+  function requestDelete(result: DisplayResult | undefined) {
+    if (!canDeleteByID || !result?.id || result.isPinned) return;
     if (canRememberDeleteChoice && !preferences.read('confirmDeleteResult').value) {
-      void deleteResult(url);
+      void deleteResult(result.id);
       return;
     }
-    pendingDeletion = { url, userId: $publicConfig.userId };
+    pendingDeletion = {
+      id: result.id,
+      url: result.url,
+      title: result.title,
+      userId: $publicConfig?.userId,
+    };
     deleteConfirmSkip = false;
   }
 
@@ -915,7 +927,7 @@
     if (deleteConfirmSkip && canRememberDeleteChoice) {
       preferences.set('confirmDeleteResult', false);
     }
-    void deleteResult(pendingDeletion.url);
+    void deleteResult(pendingDeletion.id);
     cancelDelete();
   }
 
@@ -1014,8 +1026,11 @@
   }
 
   function removeMatchingResults(matches: (doc: SearchResult) => boolean) {
-    if (!lastResults) return;
-    lastResults = removeSearchResults(lastResults, matches);
+    if (lastResults) applyResultRemoval(removeSearchResults(lastResults, matches));
+  }
+
+  function applyResultRemoval(remaining: SearchResults) {
+    lastResults = remaining;
     highlightIdx = Math.min(highlightIdx, Math.max(0, totalResults - 1));
     facetsCache = new Map();
     // Discard a page fetched before deletion so it cannot restore stale results.
@@ -1642,7 +1657,7 @@
     </Dialog.Header>
     <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
       <p class="font-inter text-text-brand-secondary text-sm">
-        Are you sure you want to delete this result?
+        Delete {pendingDeletion?.title ? `“${pendingDeletion.title}”` : 'this result'} from the index?
       </p>
       <code
         class="font-fira bg-muted-surface text-text-brand-muted block px-2 py-1 text-xs break-all"
@@ -2503,9 +2518,9 @@
                       historyResult={r.isHistoryResult}
                       canWrite={config.canWrite}
                       onForget={() => sendQuery()}
-                      onDelete={r.isPinned || !config.canWrite
+                      onDelete={!r.id || r.isPinned || !canDeleteByID
                         ? undefined
-                        : () => requestDelete(r.url)}
+                        : () => requestDelete(r)}
                       {removeResult}
                       {removeResultsByDomain}
                     />

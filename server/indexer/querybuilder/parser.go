@@ -76,7 +76,7 @@ func (l *Lexer) NextToken() (Token, error) {
 	case ch == '|':
 		l.pos++
 		token = Token{Type: TokenOr, Value: "|"}
-	case field == "url":
+	case field == "url" || field == "id":
 		token = l.readRawValue(false)
 	default:
 		token = l.readWord(field != "")

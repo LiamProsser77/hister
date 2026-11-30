@@ -71,6 +71,10 @@
     },
     { query: 'title:"getting started"', description: 'Match a phrase in document titles.' },
     { query: 'text:encryption', description: 'Search only document content.' },
+    {
+      query: 'id:"7:https://example.com/article"',
+      description: 'Match one exact document ID from a search result.',
+    },
     { query: 'url:*/docs/*', description: 'Match a pattern in page addresses.' },
     {
       query: 'type:file budget',

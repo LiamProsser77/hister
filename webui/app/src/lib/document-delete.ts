@@ -30,5 +30,12 @@ export async function previewDocumentDeletion(query: string): Promise<number> {
 
 export async function deleteDocuments(query: string): Promise<number> {
   const result = await requestDocumentDeletion(query, false);
-  return Number(result.deleted ?? 0);
+  if (
+    typeof result.deleted !== 'number' ||
+    !Number.isSafeInteger(result.deleted) ||
+    result.deleted < 0
+  ) {
+    throw new Error('Invalid deletion count');
+  }
+  return result.deleted;
 }

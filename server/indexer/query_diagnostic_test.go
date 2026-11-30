@@ -29,7 +29,11 @@ func TestInvalidQueriesDoNotSearchOrMutate(t *testing.T) {
 					t.Errorf("UpdateByQuery = %+v, %v", res, err)
 				}
 			}
-			if n, err := idx.DeleteByQuery(input, new(uint(1)), func(string, uint) { t.Error("delete callback called") }); err == nil || n != 0 {
+			beforeDelete := func(uint, string) error {
+				t.Error("delete callback called")
+				return nil
+			}
+			if n, err := idx.DeleteByQuery(input, new(uint(1)), beforeDelete); err == nil || n != 0 {
 				t.Errorf("DeleteByQuery = %d, %v", n, err)
 			}
 		})

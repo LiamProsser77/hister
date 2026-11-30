@@ -1970,11 +1970,7 @@ func serveDelete(c *webContext) {
 	if req.DryRun {
 		count, err = c.Indexer.CountByQuery(req.Query, userID)
 	} else {
-		count, err = c.Indexer.DeleteByQuery(req.Query, userID, func(url string, uid uint) {
-			if err := model.DeleteHistoryURL(uid, url); err != nil {
-				log.Warn().Err(err).Str("url", url).Msg("failed to delete history for deleted document")
-			}
-		})
+		count, err = c.Indexer.DeleteByQuery(req.Query, userID, model.DeleteHistoryURL)
 	}
 	if err != nil {
 		if errors.Is(err, indexer.ErrEmptyFilter) || errors.Is(err, querybuilder.ErrInvalidQuery) {
@@ -2331,11 +2327,7 @@ func serveDeleteUser(c *webContext) {
 	purge := params.Get("purge") == "true"
 	var count int
 	if purge {
-		count, err = c.Indexer.DeleteByQuery("*", &user.ID, func(url string, uid uint) {
-			if err := model.DeleteHistoryURL(uid, url); err != nil {
-				log.Warn().Err(err).Str("url", url).Msg("failed to delete history for deleted document")
-			}
-		})
+		count, err = c.Indexer.DeleteByQuery("*", &user.ID, model.DeleteHistoryURL)
 	} else {
 		count, err = c.Indexer.CountByQuery("*", &user.ID)
 	}
