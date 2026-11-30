@@ -31,6 +31,7 @@
   const sections = [
     { id: 'syntax', title: 'Search syntax' },
     { id: 'shortcuts', title: 'Keyboard shortcuts' },
+    { id: 'preferences', title: 'Personal preferences' },
     { id: 'fields', title: 'Field filters' },
     { id: 'dates', title: 'Dates and sorting' },
     { id: 'aliases', title: 'Search aliases' },
@@ -283,6 +284,30 @@
         </div>
       </section>
     </div>
+
+    <section id="preferences" aria-labelledby="preferences-title">
+      <h2 id="preferences-title" class="section-title">Personal preferences</h2>
+      <p class="section-intro">
+        Open <a class="text-link" href={resolve('/preferences')}>My preferences</a> from the
+        navigation menu, even before your first search. In search results, <strong>Actions</strong>
+        has the same controls for suggestions, links, snippets, and semantic search. For example, turn
+        off
+        <strong>Show suggestions</strong> in Actions. Open My preferences and choose
+        <strong>Use default</strong> beside it to follow the instance setting again.
+      </p>
+      <p class="section-intro">
+        Visitors and people using a shared token save choices in this browser. A personal account
+        saves edits across browsers. To bring existing browser choices into a signed in account,
+        choose <strong>Copy preferences from this browser</strong> in My preferences and review what
+        to copy. To move choices to another browser or installation, choose
+        <strong>Export preferences</strong> in My preferences. Open My preferences at the
+        destination, choose <strong>Import preferences</strong>, and select any existing choices you
+        want to replace.
+      </p>
+      <div class="mt-4">
+        {@render docLink('configuration#my-preferences', 'Personal preferences guide')}
+      </div>
+    </section>
 
     <section id="fields" aria-labelledby="fields-title">
       <h2 id="fields-title" class="section-title">Field filters</h2>

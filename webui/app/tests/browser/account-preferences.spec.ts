@@ -862,6 +862,24 @@ test('switching accounts on History clears the previous results and reloads even
   await expect.poll(() => reads).toEqual({ entries: [true, true], timeline: [true, true] });
 });
 
+test('search help takes a visitor to their preference transfers before searching', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    canWrite: false,
+    config: { authMode: 'user', authenticated: false, public: true, canConfigure: false },
+  });
+  await page.goto('/help');
+  const contents = page.getByRole('navigation', { name: 'On this page' });
+  await contents.getByRole('link', { name: 'Personal preferences' }).click();
+  await expect(page).toHaveURL(/\/help#preferences$/);
+  const section = page.getByRole('region', { name: 'Personal preferences' });
+  await section.getByRole('link', { name: 'My preferences', exact: true }).click();
+  await expect(page).toHaveURL('/preferences');
+  await expect(page.getByRole('button', { name: 'Export preferences' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Import preferences' })).toBeEnabled();
+});
+
 test('visitors can edit their preferences before searching', async ({ page }) => {
   await mockAPI(page, {
     canWrite: false,

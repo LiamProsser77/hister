@@ -112,7 +112,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'bool',
       defaultValue: 'false',
       scopes: ['server'],
-      description: 'Sets the default for Show suggestions in My preferences and the search Actions menu. Sign in to a personal account to save your choice across browsers. Visitors and people using a shared token save their choice in this browser. If browser storage is unavailable, that choice lasts for the current tab. Choose Use default to follow the instance setting again.',
+      description: 'Sets the default for Show suggestions. Each person can change it in My preferences or the search Actions menu.',
     },
     {
       name: 'redirect_on_no_results',
@@ -814,27 +814,34 @@ nogon listen --config /path/to/my/config.yml
 
 ## Settings in the Web Interface
 
-Open **My preferences** from the navigation menu to change your theme, search suggestions, snippet display, and how result links open. Visitors and people using a shared token save choices in their browser. Signing in to a personal account saves choices across browsers.
+### My preferences
 
-When signed in, choose **Copy preferences from this browser** to bring browser choices into your account. The button appears when the browser has a choice you can add or change. Review the values, select any account choices you want to replace, then choose **Apply selected preferences**. Older semantic search values that may have been saved automatically start unchecked. Your browser keeps its original choices.
+Open **My preferences** from the navigation menu, even before your first search. The top of the page tells you where your edits are saved. Visitors and people using a shared token save choices in their browser. If browser storage is unavailable, changes last until you reload or close the tab. Signing in to a personal account loads that account’s preferences and saves new edits across browsers. Signing out brings back the browser’s own choices.
 
-Choose **Export preferences** to download `nogon-preferences.json` with the choices you set in this browser or your signed in account. Settings that follow the instance default are omitted. Account export becomes available once your changes are saved. If **Older browser choices for export** appears, select any of those values you want to include before downloading.
+Each control shows its **Instance default**. Changing a preference saves a personal choice, even if the value matches today’s default. Choose **Use default** beside it, or **Use instance default** in the theme list, to follow future changes to the default.
 
-To use an export in another browser or account, open **My preferences** there and choose **Import preferences**. The preview shows where the choices will be saved. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Settings missing from the file keep their current behavior. If browser storage is full, the preview shows which choices apply only to this tab. Free up space and choose **Retry saving** to keep them after reload.
+#### Where else you can change a preference
 
-Choose **Use device theme** to follow your operating system, **Light** or **Dark** for a fixed theme, or **Use instance default** to follow the operator’s choice. The same choices are available under **Appearance** in the navigation menu. **Show suggestions** is also available under **Actions** in search results. Changes take effect immediately.
+- **Search results → Actions** has the same search controls as **My preferences → Search**. Turn off **Show suggestions** in either place and the other reflects it. You can also choose how result links open, whether snippets start expanded, and how semantic search matches and ranks results when available. Expanding one snippet affects just that result.
+- **Appearance** in the navigation menu shares the **Theme** choice. Choose **Use device theme** to follow your operating system, or **Light** or **Dark** for a fixed theme.
+- **Search and History** both honor **Open results in a new tab** for result titles and the open result shortcut. To open just one in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.
+- **Previews** lets you choose separately whether Search and History open a desktop side panel. Closing a panel saves that choice. Choosing **Preview** on a result opens it for the current visit, in fullscreen on small screens. The document details button shares **Expand document details**. Code previews share **Highlight code**, **Wrap lines**, and **Show line numbers**. Panel width and the code language selected for an individual document stay in that browser.
+- **History** shares **Show only opened results** with **My preferences → History and actions**. The list, timeline counts, and RSS feed follow the filter. In Search, selecting **Don't ask again** when deleting a result skips future single result prompts from the menu or keyboard. Turn **Ask before deleting a single result** back on in **History and actions** to restore the prompt. Bulk deletions and deletions from skip rules still ask for confirmation.
 
-**Open results in a new tab** applies to result titles and the open result shortcut in both Search and History. To open just one result in a new tab, Ctrl click its title, Cmd click on macOS, or use the configured **Open result in a new tab** shortcut.
+#### Copy or transfer preferences
 
-Under **Previews**, choose whether Search and History each open a desktop side panel. Closing a side panel saves that choice. Selecting **Preview** on a result opens it for the current visit. On smaller screens it opens in fullscreen. Panel width stays in this browser.
+To bring browser choices into your account, sign in and open **My preferences → Copy preferences from this browser**. The button appears when this browser has a choice you can add or change. Select any account choices you want to replace and choose **Apply selected preferences**. The browser keeps its original choices. Older semantic search values that Nogon may have saved automatically start unchecked.
 
-Choose **Expand document details** to see metadata when a preview opens. The details button in any preview changes the same preference.
+Use a file to take your choices to another browser, account, or Nogon installation.
 
-Choose **Show only opened results** in History or under **History and actions** in **My preferences**. History opens with your saved choice. The list, timeline counts, and RSS feed all follow that filter.
+1. Open **My preferences → Export preferences** to download `nogon-preferences.json`. The file contains only your explicit choices. Account export becomes available when pending edits are saved. If **Older browser choices for export** appears, select any you want to include before downloading.
+2. Open **My preferences → Import preferences** at the destination and choose the file. Check the destination shown in the preview. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Omitted settings keep their current behavior.
 
-Search asks before deleting a single result from its menu or with the keyboard shortcut. Select **Don't ask again** when confirming a deletion to skip future prompts. To bring the prompt back, turn on **Ask before deleting a single result** under **History and actions** in **My preferences**. Bulk deletions and deletions from skip rules still ask for confirmation.
+If browser storage fills up during import, the preview lists which choices apply only to this tab. Free up space and choose **Retry saving** to keep those choices after reload.
 
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
+
+### Instance settings
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**
 for the complete draft. **Discard changes** abandons unsaved edits. Validation errors appear beside
