@@ -3,7 +3,7 @@
   import { systemPrefersMode } from 'mode-watcher';
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { Toaster, toast } from '@nogon/components/ui/sonner';
-  import { fetchConfig, logout, resetConfig, type AppConfig } from '#lib/api.js';
+  import { logout, resetConfig, type AppConfig } from '#lib/api.js';
   import { accessChangeInitiator, publicConfig } from '#lib/stores.js';
   import { providePreferences } from '#lib/preferences.svelte.js';
   import { setFlashMessage, showFlashMessage } from '#lib/flash.js';
@@ -27,7 +27,7 @@
   onMount(() => {
     void showQueuedNotice();
 
-    fetchConfig().catch(() => {});
+    void preferences.refreshIdentity();
     let previous: AppConfig | null = null;
     return publicConfig.subscribe((current) => {
       if (!current || changingSession) return;

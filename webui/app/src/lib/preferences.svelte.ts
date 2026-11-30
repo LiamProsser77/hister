@@ -27,6 +27,7 @@ function storedChoices(storage: AccountPreferences | BrowserPreferences) {
 class Preferences {
   private browser = new BrowserPreferences();
   private verification = $state<'ready' | 'suspended' | 'checking' | 'error'>('ready');
+  private initialConfigFailed = $state(false);
   private generation = 0;
   private userId = $derived.by(() => {
     const config = this.config();
@@ -57,6 +58,7 @@ class Preferences {
 
   get status() {
     if (this.verification === 'error') return 'identity-error';
+    if (this.initialConfigFailed && !this.config()) return 'config-error';
     return this.storage?.status ?? 'loading';
   }
 
@@ -89,7 +91,10 @@ class Preferences {
     let applied = $state.raw<{ owner: AccountPreferences | null; value: PreferenceValue<K> }>();
     $effect.pre(() => {
       const status = this.status;
-      if (requireLoaded && (status === 'load-error' || status === 'identity-error')) {
+      if (
+        requireLoaded &&
+        (status === 'load-error' || status === 'identity-error' || status === 'config-error')
+      ) {
         applied = undefined;
       } else if (status !== 'loading') {
         applied = { owner: this.account, value: this.read(key).value };
@@ -185,7 +190,8 @@ class Preferences {
   }
 
   retry() {
-    if (this.verification === 'error') void this.refreshIdentity();
+    if (this.status === 'identity-error' || this.status === 'config-error')
+      void this.refreshIdentity();
     else if (this.verification === 'ready') this.account?.retry();
   }
 
@@ -204,21 +210,27 @@ class Preferences {
   }
 
   async refreshIdentity() {
-    if (this.verification === 'checking' || (!this.config() && this.verification === 'ready'))
-      return;
+    if (this.verification === 'checking') return;
+    // Share the initial configuration request with the route. Recheck the server on retry or resume.
+    const hasConfig = this.config() !== null;
+    const fresh = hasConfig || this.initialConfigFailed || this.verification !== 'ready';
+    this.initialConfigFailed = false;
     const generation = ++this.generation;
     const previous = this.account;
     this.verification = 'checking';
     previous?.pause();
     try {
-      const current = await fetchConfig({ fresh: true });
+      const current = await fetchConfig({ fresh });
       if (generation !== this.generation) return;
       if (current !== this.config()) throw new Error('Configuration request was superseded');
       this.verification = 'ready';
       // A new identity gets its own adapter and initial read through the layout context.
       if (previous === this.account) void previous?.load();
     } catch {
-      if (generation === this.generation) this.verification = 'error';
+      if (generation !== this.generation) return;
+      // Another route can recover the first configuration. A failed recheck must keep existing edits paused.
+      this.initialConfigFailed = !hasConfig;
+      this.verification = hasConfig ? 'error' : 'ready';
     }
   }
 }

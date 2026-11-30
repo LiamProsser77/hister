@@ -47,6 +47,80 @@ function importChoices(overrides: Record<string, unknown>) {
   return importFile(JSON.stringify({ format: 'nogon-preferences', version: 1, overrides }));
 }
 
+for (const scope of ['account', 'browser'] as const) {
+  test(`a failed initial configuration read can recover ${scope} preferences without reloading`, async ({
+    page,
+  }) => {
+    const account = scope === 'account';
+    await mockAPI(page, { config: account ? alice : {} });
+    await page.addInitScript(() => localStorage.setItem('hister-theme-preference', 'light'));
+    let navigations = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;
+    });
+    let attempts = 0;
+    const retry = Promise.withResolvers<void>();
+    await page.route('**/api/config', async (route) => {
+      if (++attempts === 1) return route.fulfill({ status: 503 });
+      await retry.promise;
+      await route.fallback();
+    });
+    const preferenceRequests: string[] = [];
+    await page.route('**/api/preferences', (route) => {
+      preferenceRequests.push(route.request().method());
+      return route.fulfill({ json: snapshot('saved', { theme: 'dark' }) });
+    });
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    try {
+      await page.goto('/preferences');
+      await expect(page.getByRole('alert')).toHaveText('Could not load the server configuration.');
+      await expect(theme).toBeDisabled();
+      await expect(page.getByText('Saved in this browser', { exact: true })).toHaveCount(0);
+      const button = page.getByRole('button', { name: 'Retry connection' });
+      await expect(button).toBeVisible();
+      if (account) await button.click();
+      else await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect.poll(() => attempts).toBe(2);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(page.getByText('Loading preferences…')).toBeVisible();
+      await expect(theme).toBeDisabled();
+      expect(preferenceRequests).toEqual([]);
+    } finally {
+      retry.resolve();
+    }
+    await expect(
+      page.getByText(account ? 'Saved to your account, alice' : 'Saved in this browser', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(theme).toBeEnabled();
+    await expect(theme).toHaveValue(account ? 'dark' : 'light');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(attempts).toBe(2);
+    expect(preferenceRequests).toEqual(account ? ['GET'] : []);
+    expect(await page.evaluate(() => localStorage.getItem('hister-theme-preference'))).toBe(
+      'light',
+    );
+    expect(navigations).toBe(1);
+  });
+}
+
+test('preferences use the configuration recovered by Instance settings', async ({ page }) => {
+  await mockAPI(page, { config: alice });
+  await page.route('**/api/config', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('saved', { theme: 'dark' }) }),
+  );
+  await page.goto('/settings');
+  await expect(page.getByRole('button', { name: 'Refresh settings' })).toBeEnabled();
+  await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+  await expect(page).toHaveURL('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  await expect(theme).toBeEnabled();
+  await expect(theme).toHaveValue('dark');
+  await expect(page.getByRole('button', { name: 'Retry connection' })).toHaveCount(0);
+});
+
 test('invalid preference imports are rejected locally before any edit and an empty export is explained', async ({
   page,
 }) => {
@@ -716,6 +790,30 @@ test('History waits for the account filter before requesting entries and timelin
   await page.goto('/history');
   await expect(results).toHaveText('Opened article');
   expect(await page.evaluate(() => localStorage.getItem('historyOpenedOnly'))).toBeNull();
+});
+
+test('History can retry a failed initial configuration read before loading account entries', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  const reads = await mockHistoryReads(page);
+  await page.route('**/api/config', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  const preferenceRequests: string[] = [];
+  await page.route('**/api/preferences', (route) => {
+    preferenceRequests.push(route.request().method());
+    return route.fulfill({
+      json: { user_id: 7, revision: 'saved', overrides: { historyOpenedOnly: true } },
+    });
+  });
+  await page.goto('/history');
+  const retry = page.getByRole('button', { name: 'Retry connection' });
+  await expect(retry).toBeVisible();
+  expect(reads).toEqual({ entries: [], timeline: [] });
+  expect(preferenceRequests).toEqual([]);
+  await retry.click();
+  await expect(page.locator('[data-result-link]')).toHaveText('Opened article');
+  await expect.poll(() => reads).toEqual({ entries: [true], timeline: [true] });
+  expect(preferenceRequests).toEqual(['GET']);
 });
 
 test('retrying the first History preference read waits for the saved filter', async ({ page }) => {

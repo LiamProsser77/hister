@@ -7,6 +7,10 @@
   const problems: Partial<Record<typeof preferences.status, { message: string; action: string }>> =
     {
       'load-error': { message: 'Could not load account preferences.', action: 'Retry load' },
+      'config-error': {
+        message: 'Could not load the server configuration.',
+        action: 'Retry connection',
+      },
       'identity-error': {
         message: 'Could not verify the current session.',
         action: 'Retry connection',
