@@ -284,15 +284,37 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function checkUniqueFileKeys(source: string) {
+  // JSON.parse has checked the syntax. Match whole strings so braces and colons in values are skipped.
+  const objects: Set<string>[] = [];
+  const tokens = /[{}]|("(?:[^"\\]|\\.)*")(\s*:)?/g;
+  for (const [token, quotedString, colon] of source.matchAll(tokens)) {
+    if (token === '{') objects.push(new Set());
+    else if (token === '}') objects.pop();
+    else if (colon) {
+      const key: string = JSON.parse(quotedString);
+      const keys = objects[objects.length - 1];
+      if (keys.has(key))
+        throw new Error(
+          `The file contains “${key}” more than once. Keep one entry and import the file again.`,
+        );
+      keys.add(key);
+    }
+  }
+}
+
 export async function readPreferenceFile(file: File): Promise<PreferenceEntry[]> {
   if (file.size > maxFileKiB * 1024)
     throw new Error(`Choose a preferences file of ${maxFileKiB} KiB or less.`);
+  let source: string;
   let data: unknown;
   try {
-    data = JSON.parse(await file.text());
+    source = await file.text();
+    data = JSON.parse(source);
   } catch {
     throw new Error('Could not read the JSON file. Choose a file created by Export preferences.');
   }
+  checkUniqueFileKeys(source);
   if (!isObject(data) || data.format !== fileFormat)
     throw new Error('Choose a Nogon preferences export.');
   if (data.version !== fileVersion)

@@ -251,7 +251,33 @@ test('invalid preference imports are rejected locally before any edit and an emp
       /Unsupported.*version/,
     ],
     [importFile('{"format":"nogon-preferences","version":1,"overrides":[]}'), /overrides object/],
+    [
+      importFile(
+        '{"format":"nogon-preferences","version":1,"overrides":{"theme":false,"theme":"dark"}}',
+      ),
+      /“theme” more than once.*Keep one entry/,
+    ],
+    [
+      importFile(
+        '{"format":"nogon-preferences","version":1,"version":1,"overrides":{"theme":"dark"}}',
+      ),
+      /“version” more than once.*Keep one entry/,
+    ],
+    [
+      importFile(
+        '{"format":"nogon-preferences","version":1,"overrides":{},"overrides":{"theme":"dark"}}',
+      ),
+      /“overrides” more than once.*Keep one entry/,
+    ],
+    [
+      importFile(
+        '{"format":"nogon-preferences","version":1,"overrides":{"theme":"light","\\u0074heme":"dark"}}',
+      ),
+      /“theme” more than once.*Keep one entry/,
+    ],
     [importChoices({ theme: 'dark', unknownSetting: true }), /Unknown preference/],
+    [importChoices({ theme: '{"theme":"light","theme":"dark"}' }), /Invalid value.*Theme/],
+    [importChoices({ theme: { theme: 'dark' } }), /Invalid value.*Theme/],
     [importChoices({ theme: 'dark', showSuggestions: null }), /Invalid value.*Show suggestions/],
     [importChoices({ semanticWeight: 1.1 }), /Invalid value.*Semantic weight/],
     [importFile(' '.repeat(65537)), /64 KiB/],
@@ -265,6 +291,15 @@ test('invalid preference imports are rejected locally before any edit and an emp
   await expect(page.getByText('No preferences to import.')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
+  await choosePreferenceFile(
+    page,
+    importFile('{"format":"nogon-preferences","version":1,"overrides":{"\\u0074heme" : "dark"}}'),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Import preferences' });
+  await expect(dialog.getByRole('checkbox', { name: 'Theme' })).toHaveAccessibleDescription(
+    /Light.*Dark/,
+  );
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(patches).toEqual([]);
 });
 

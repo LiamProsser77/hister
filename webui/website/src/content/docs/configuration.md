@@ -837,6 +837,8 @@ Use a file to take your choices to another browser, account, or Nogon installati
 1. Open **My preferences → Export preferences** to download `nogon-preferences.json`. The file contains only your explicit choices. Account export becomes available when pending edits are saved. If **Older browser choices for export** appears, select any you want to include before downloading.
 2. Open **My preferences → Import preferences** at the destination and choose the file. Check the destination shown in the preview. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Omitted settings keep their current behavior.
 
+If the file lists a setting twice, Nogon names it before opening the preview. Keep the entry you want and import the file again.
+
 If browser storage fills up during import, the preview lists which choices apply only to this tab. Free up space and choose **Retry saving** to keep those choices after reload.
 
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
