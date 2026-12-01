@@ -4,15 +4,41 @@ package logging
 import (
 	"errors"
 	"io"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
 	"github.com/asciimoo/nogon/config"
 )
 
-var Default = New(os.Stderr)
+var (
+	Default     = New(os.Stderr)
+	logFullURLs atomic.Bool
+)
+
+// URL returns rawURL with query strings and fragments stripped unless
+// app.log_full_urls is enabled.
+func URL(rawURL string) string {
+	if rawURL == "" || logFullURLs.Load() {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		if i := strings.IndexAny(rawURL, "?#"); i >= 0 {
+			return rawURL[:i]
+		}
+		return rawURL
+	}
+	u.RawQuery = ""
+	u.ForceQuery = false
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u.String()
+}
 
 // Manager is a stable writer shared by the global logger and its derived
 // loggers. Switching destinations never replaces those logger values.
@@ -37,10 +63,11 @@ func (m *Manager) Write(p []byte) (int, error) {
 // manager. Its caller must Close it, including when a reload is abandoned.
 // Apply and Close must be called sequentially by that caller.
 type Change struct {
-	manager *Manager
-	out     io.Writer
-	file    *os.File
-	level   zerolog.Level
+	manager     *Manager
+	out         io.Writer
+	file        *os.File
+	level       zerolog.Level
+	logFullURLs bool
 }
 
 // Prepare opens even an unchanged file path so reload supports log rotation.
@@ -62,7 +89,7 @@ func (m *Manager) Prepare(c config.App) (*Change, error) {
 	if c.LogFormat != "" && c.LogFormat != "text" && c.LogFormat != "json" {
 		return nil, errors.New("invalid app.log_format")
 	}
-	change := &Change{manager: m, out: m.stderr, level: level}
+	change := &Change{manager: m, out: m.stderr, level: level, logFullURLs: c.LogFullURLs}
 	if c.LogFile != "" {
 		f, err := os.OpenFile(c.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
 		if err != nil {
@@ -88,6 +115,7 @@ func (c *Change) Apply() error {
 	previous := m.file
 	m.out, m.file = c.out, c.file
 	zerolog.SetGlobalLevel(c.level)
+	logFullURLs.Store(c.logFullURLs)
 	c.out, c.file = nil, nil
 	if previous != nil {
 		return previous.Close()

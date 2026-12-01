@@ -171,3 +171,34 @@ func TestDiscardedChangeRetainsOutputAndLevel(t *testing.T) {
 		t.Fatalf("discarded output received logs: %s (%v)", raw, err)
 	}
 }
+
+func TestURLRedaction(t *testing.T) {
+	m := New(&bytes.Buffer{})
+	t.Cleanup(func() {
+		applyLogging(t, m, config.App{LogFormat: "text", LogLevel: "info", LogFullURLs: false})
+	})
+
+	applyLogging(t, m, config.App{LogFormat: "text", LogLevel: "info", LogFullURLs: false})
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"https://example.com/pay?session=abc&secret=XYZ", "https://example.com/pay"},
+		{"https://example.com/path#frag", "https://example.com/path"},
+		{"https://example.com/path?a=1#frag", "https://example.com/path"},
+		{"/api/search?q=secret", "/api/search"},
+		{"://bad-url?secret=1", "://bad-url"},
+	}
+	for _, tc := range cases {
+		if got := URL(tc.in); got != tc.want {
+			t.Errorf("URL(%q) with LogFullURLs=false = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	applyLogging(t, m, config.App{LogFormat: "text", LogLevel: "info", LogFullURLs: true})
+	raw := "https://example.com/pay?session=abc&secret=XYZ#frag"
+	if got := URL(raw); got != raw {
+		t.Errorf("URL(%q) with LogFullURLs=true = %q, want %q", raw, got, raw)
+	}
+}

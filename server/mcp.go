@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor"
 	"github.com/asciimoo/nogon/server/indexer"
@@ -677,7 +678,7 @@ func mcpToolGetPreview(c *webContext, rawArgs json.RawMessage) (mcpStructuredRes
 	if hasPreview && (args.Fields == nil || slices.Contains(args.Fields, "html")) {
 		resp, err := extractor.PreviewContext(c.Request.Context(), doc, args.Extractor)
 		if err != nil {
-			log.Warn().Err(err).Str("url", args.URL).Msg("MCP get_preview extractor failed")
+			log.Warn().Err(err).Str("url", logging.URL(args.URL)).Msg("MCP get_preview extractor failed")
 		} else if resp.Template != "code" {
 			// Code previews contain serialized data for the web UI.
 			renderedHTML = resp.Content
