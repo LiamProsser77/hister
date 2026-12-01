@@ -830,7 +830,7 @@ Each control shows its **Instance default**. Changing a preference saves a perso
 
 #### Copy or transfer preferences
 
-To bring browser choices into your account, sign in and open **My preferences → Copy preferences from this browser**. The button appears when this browser has a choice you can add or change. Select any account choices you want to replace and choose **Apply selected preferences**. The browser keeps its original choices. Older semantic search values that Nogon may have saved automatically start unchecked.
+To bring browser choices into your account, sign in and open **My preferences → Copy preferences from this browser**. The button appears when this browser has a choice you can add or change. Select any account choices you want to replace and choose **Apply selected preferences**. The browser keeps its original choices. Older versions could automatically save semantic search settings, the History filter and preview panel states. Choices that may have been saved this way start unchecked.
 
 Use a file to take your choices to another browser, account, or Nogon installation.
 

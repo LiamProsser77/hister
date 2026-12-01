@@ -18,7 +18,7 @@ function browserBoolean(key: PreferenceKey, value: boolean) {
 
 // Older clients wrote some defaults on load. Remember the exact value of a deliberate edit.
 function explicitChoiceKey(key: PreferenceKey) {
-  return 'legacyMayBeDefault' in preferenceFields[key] ? `nogon-explicit-${key}` : undefined;
+  return `nogon-explicit-${key}`;
 }
 
 function writeStorageValue(key: string, raw: string | null) {
@@ -27,10 +27,11 @@ function writeStorageValue(key: string, raw: string | null) {
 }
 
 function isAmbiguous(key: PreferenceKey, raw: string | null) {
-  const marker = explicitChoiceKey(key);
-  if (!marker || raw === null) return false;
+  const field = preferenceFields[key];
+  if (raw === null || !('legacyMayBeDefault' in field)) return false;
+  if (field.legacyMayBeDefault !== true && field.legacyMayBeDefault !== raw) return false;
   try {
-    return localStorage.getItem(marker) !== raw;
+    return localStorage.getItem(explicitChoiceKey(key)) !== raw;
   } catch {
     return true;
   }
@@ -58,10 +59,11 @@ export class BrowserPreferences {
       const onStorage = (event: StorageEvent) => {
         if (event.storageArea !== localStorage) return;
         for (const key of preferenceKeys) {
+          const field = preferenceFields[key];
           if (
             event.key === null ||
-            event.key === preferenceFields[key].browserKey ||
-            event.key === explicitChoiceKey(key)
+            event.key === field.browserKey ||
+            ('legacyMayBeDefault' in field && event.key === explicitChoiceKey(key))
           )
             this.refresh(key);
         }
@@ -97,8 +99,7 @@ export class BrowserPreferences {
       writeStorageValue(field.browserKey, raw);
       this.lastStored[key] = raw;
       temporary = !(localStorage instanceof Storage);
-      const marker = explicitChoiceKey(key);
-      if (marker) writeStorageValue(marker, raw);
+      if ('legacyMayBeDefault' in field) writeStorageValue(explicitChoiceKey(key), raw);
     } catch {
       // If only the marker failed, the preference is still saved and future copies can ask.
     }

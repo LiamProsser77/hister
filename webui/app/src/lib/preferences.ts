@@ -34,7 +34,8 @@ interface Field {
   label: string;
   group: PreferenceGroupKey;
   browserKey: string;
-  legacyMayBeDefault?: true;
+  // True covers every stored value. A string identifies the specific value older clients wrote.
+  legacyMayBeDefault?: true | string;
   legacyValue?: (storage: Storage) => string | undefined;
   resetMarker?: string;
   capability?: PreferenceCapability;
@@ -128,6 +129,7 @@ export const preferenceFields = {
     capability: previews,
     defaultValue: () => true,
     browserKey: 'hister-panel-open',
+    legacyMayBeDefault: true,
   },
   openHistoryPanel: {
     kind: 'boolean',
@@ -136,6 +138,7 @@ export const preferenceFields = {
     capability: previews,
     defaultValue: () => true,
     browserKey: 'hister-history-panel-open',
+    legacyMayBeDefault: true,
   },
   expandDocumentDetails: {
     kind: 'boolean',
@@ -177,6 +180,7 @@ export const preferenceFields = {
     },
     defaultValue: () => false,
     browserKey: 'historyOpenedOnly',
+    legacyMayBeDefault: 'false',
   },
   confirmDeleteResult: {
     kind: 'boolean',

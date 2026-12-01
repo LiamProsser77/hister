@@ -675,6 +675,98 @@ test('guests can include individual older semantic choices in an export without 
   expect(await exportedPreferences(page)).toEqual(file);
 });
 
+test('browser export makes incidental History and panel values optional after an upgrade', async ({
+  page,
+}) => {
+  const config = { ...alice, authenticated: false };
+  await mockAPI(page, { config });
+  await page.route('**/api/preferences', (route) =>
+    route.fulfill({ json: snapshot('initial', {}) }),
+  );
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('historyOpenedOnly', 'false');
+    localStorage.setItem('hister-panel-open', 'true');
+    localStorage.setItem('hister-history-panel-open', 'false');
+  });
+  await page.reload();
+  const history = page.getByRole('checkbox', { name: 'Show only opened results', exact: true });
+  const panel = page.getByRole('checkbox', { name: 'Open side panel in History', exact: true });
+  await expect(history).not.toBeChecked();
+  await expect(panel).not.toBeChecked();
+  await expect(
+    page.getByRole('checkbox', { name: 'Open side panel in Search', exact: true }),
+  ).toBeChecked();
+  expect((await exportedPreferences(page)).overrides).toEqual({});
+  await page.getByText('Older browser choices for export', { exact: true }).click();
+  const older = page.getByRole('group', { name: 'Older browser choices for export' });
+  await expect(older.getByRole('checkbox')).toHaveCount(3);
+  await older.getByRole('checkbox', { name: /Open side panel in Search/ }).check();
+  expect((await exportedPreferences(page)).overrides).toEqual({ openSearchPanel: true });
+
+  await history.check();
+  await history.uncheck();
+  await panel.check();
+  await page.reload();
+  expect((await exportedPreferences(page)).overrides).toEqual({
+    historyOpenedOnly: false,
+    openHistoryPanel: true,
+  });
+
+  config.authenticated = true;
+  await page.reload();
+  await page.getByRole('button', { name: 'Copy preferences from this browser' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: 'Show only opened results' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Open side panel in History' })).toBeChecked();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Open side panel in Search' }),
+  ).not.toBeChecked();
+});
+
+test('account copy leaves incidental panel states unselected and keeps an older enabled History filter', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  const writes: unknown[] = [];
+  let saved = snapshot('initial', {});
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      writes.push(changes);
+      saved = snapshot('copied', changes);
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  await page.evaluate(() => {
+    localStorage.setItem('historyOpenedOnly', 'false');
+    localStorage.setItem('hister-panel-open', 'false');
+    localStorage.setItem('hister-history-panel-open', 'true');
+  });
+  await page.reload();
+  const copy = page.getByRole('button', { name: 'Copy preferences from this browser' });
+  await copy.click();
+  const dialog = page.getByRole('dialog');
+  const opened = dialog.getByRole('checkbox', { name: 'Show only opened results' });
+  await expect(opened).not.toBeChecked();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Open side panel in Search' }),
+  ).not.toBeChecked();
+  await expect(
+    dialog.getByRole('checkbox', { name: 'Open side panel in History' }),
+  ).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Apply selected preferences' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.evaluate(() => localStorage.setItem('historyOpenedOnly', 'true'));
+  await page.reload();
+  await copy.click();
+  await expect(opened).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Open side panel in Search' }).check();
+  await dialog.getByRole('button', { name: 'Apply selected preferences' }).click();
+  await expect.poll(() => writes).toEqual([{ historyOpenedOnly: true, openSearchPanel: false }]);
+});
+
 test('account exports use confirmed account overrides and wait for failed saves to recover', async ({
   page,
 }) => {
