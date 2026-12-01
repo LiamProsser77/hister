@@ -925,11 +925,16 @@
 
   const resultStates = new Map<string, ResultState>();
 
-  function getResultState(url: string, initialLabel?: string): ResultState {
-    if (!resultStates.has(url)) {
-      resultStates.set(url, new ResultState(initialLabel));
+  function getResultState(result: DisplayResult): ResultState {
+    // A global document's ID can equal the URL of a history entry.
+    const source = result.isHistoryResult ? 'history' : 'document';
+    const key = `${source}:${result.id || result.url}`;
+    let state = resultStates.get(key);
+    if (!state) {
+      state = new ResultState(result.label);
+      resultStates.set(key, state);
     }
-    return resultStates.get(url)!;
+    return state;
   }
 
   let appliedSnippetDefault = $state(false);
@@ -2253,7 +2258,7 @@
 
               {#if displayResults.length > 0}
                 {#each displayResults as r, i}
-                  {@const state = getResultState(r.url, r.label)}
+                  {@const state = getResultState(r)}
                   {@const snippetExpanded = state.snippetExpanded ?? appliedSnippetDefault}
                   {@const updated = r.updated ?? r.added}
                   <article

@@ -74,6 +74,74 @@ test('long snippets expand individually with keyboard access and preserve their 
   await expect(expand).toBeFocused();
 });
 
+test('documents with the same URL keep separate snippet expansion and overflow after reordering', async ({
+  page,
+}) => {
+  await mockAPI(page, { canWrite: false });
+  const shared = { id: original, url: original, title: 'Shared copy', text: longText };
+  const personal = { ...shared, id: `7:${original}`, title: 'Personal copy' };
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage((message) => {
+      const documents =
+        JSON.parse(String(message)).text === 'short'
+          ? [{ ...personal, text: 'Short personal excerpt.' }, shared]
+          : [shared, personal];
+      socket.send(JSON.stringify({ documents, total: 2 }));
+    });
+  });
+  await page.goto('/?q=needle');
+  const rows = page.getByRole('article');
+  const sharedRow = rows.filter({
+    has: page.getByRole('link', { name: 'Shared copy', exact: true }),
+  });
+  const personalRow = rows.filter({
+    has: page.getByRole('link', { name: 'Personal copy', exact: true }),
+  });
+  const showMore = { name: 'Show more', exact: true };
+  await sharedRow.getByRole('button', showMore).click();
+  await expectClipped(sharedRow.locator('.result-snippet'), false);
+  await expectClipped(personalRow.locator('.result-snippet'), true);
+
+  await page.getByRole('searchbox').fill('short');
+  await expect(rows.first()).toContainText('Short personal excerpt.');
+  const personalToggle = personalRow.getByRole('button', { name: /^Show (more|less)$/ });
+  await expect(personalToggle).toHaveCount(0);
+  await sharedRow.getByRole('button', { name: 'Show less', exact: true }).click();
+  await expectClipped(sharedRow.locator('.result-snippet'), true);
+  await expect(sharedRow.getByRole('button', showMore)).toBeVisible();
+  await expect(personalToggle).toHaveCount(0);
+});
+
+test('history snippets without document IDs stay independent of indexed copies and other history entries', async ({
+  page,
+}) => {
+  await mockAPI(page, { canWrite: false });
+  const entry = { url: original, title: 'History entry', text: longText };
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage((message) => {
+      const results =
+        JSON.parse(String(message)).text === 'history'
+          ? { history: [entry, { ...entry, url: `${original}/other`, title: 'Other entry' }] }
+          : { documents: [{ ...entry, id: original, title: 'Indexed copy' }] };
+      socket.send(JSON.stringify(results));
+    });
+  });
+  await page.goto('/?q=history');
+  const rows = page.getByRole('article');
+  await rows.first().getByRole('button', { name: 'Show more', exact: true }).click();
+  await expectClipped(rows.first().locator('.result-snippet'), false);
+  await expectClipped(rows.nth(1).locator('.result-snippet'), true);
+
+  const search = page.getByRole('searchbox');
+  await search.fill('indexed');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Indexed copy');
+  await expectClipped(rows.first().locator('.result-snippet'), true);
+  await search.fill('history');
+  await expect(rows).toHaveCount(2);
+  await expectClipped(rows.first().locator('.result-snippet'), false);
+});
+
 test('the expanded snippet preference persists and can return to compact snippets', async ({
   page,
 }) => {
