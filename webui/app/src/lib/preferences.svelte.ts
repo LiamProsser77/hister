@@ -76,7 +76,8 @@ class Preferences {
   }
 
   get editable() {
-    return this.status === 'ready' || this.status === 'saving';
+    const storage = this.storage;
+    return storage instanceof AccountPreferences ? storage.editable : storage === this.browser;
   }
 
   get temporary() {
@@ -218,6 +219,14 @@ class Preferences {
 
   get conflicts() {
     return this.verification === 'ready' ? (this.account?.conflicts ?? []) : [];
+  }
+
+  get rejections() {
+    return this.verification === 'ready' ? (this.account?.rejections ?? []) : [];
+  }
+
+  discard(key: PreferenceKey) {
+    if (this.verification === 'ready') this.account?.discard(key);
   }
 
   resolve(key: PreferenceKey, choice: 'local' | 'saved') {

@@ -841,6 +841,8 @@ If browser storage fills up during import, the preview lists which choices apply
 
 Account preferences refresh when you return to a tab. Edits to different preferences merge automatically. If two tabs change the same preference, choose **Keep my choice** or **Use saved choice**. If a save is interrupted, **Retry save** checks what Nogon already saved before sending any remaining changes.
 
+If the server rejects a preference, the reason appears beside it. Choose a different value or select **Discard change** to restore the saved choice. You can keep editing other preferences.
+
 ### Instance settings
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**

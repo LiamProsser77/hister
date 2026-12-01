@@ -314,6 +314,130 @@ test('an account import reviews concurrent changes and saves the selected fields
   expect(patches).toHaveLength(1);
 });
 
+test('a rejected account preference can be discarded while independent edits save', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  let saved = snapshot('initial', {});
+  const writes: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      writes.push(changes);
+      if ('showLineNumbers' in changes) {
+        return route.fulfill({
+          status: 400,
+          json: {
+            field: 'showLineNumbers',
+            code: 'invalid_field',
+            error: 'Unknown or duplicate field.',
+          },
+        });
+      }
+      saved = snapshot(String(writes.length), { ...saved.overrides, ...changes });
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  await choosePreferenceFile(page, importChoices({ showLineNumbers: true, theme: 'dark' }));
+  await page.getByRole('button', { name: 'Apply selected preferences' }).click();
+  const numbers = page.getByRole('checkbox', { name: 'Show line numbers' });
+  await expect(numbers).toHaveAccessibleDescription(
+    /Show line numbers.*Unknown or duplicate field/,
+  );
+  await expect(numbers).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
+  await expect.poll(() => saved.overrides).toEqual({ theme: 'dark' });
+  await expect(
+    page.getByRole('button', { name: 'Export preferences', exact: true }),
+  ).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Show suggestions' }).check();
+  await expect.poll(() => saved.overrides).toEqual({ theme: 'dark', showSuggestions: true });
+
+  await page.getByRole('button', { name: 'Discard change' }).click();
+  await expect(numbers).not.toBeChecked();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await exportedPreferences(page)).overrides).toEqual(saved.overrides);
+  expect(writes).toEqual([
+    { showLineNumbers: true, theme: 'dark' },
+    { theme: 'dark' },
+    { showSuggestions: true },
+  ]);
+});
+
+test('a late field rejection leaves a newer choice eligible to save', async ({ page }) => {
+  await mockAPI(page, { config: alice });
+  const release = Promise.withResolvers<void>();
+  const writes: unknown[] = [];
+  let saved = snapshot('initial', { theme: 'system' });
+  await page.route('**/api/preferences', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      writes.push(changes);
+      if (changes.theme === 'dark') {
+        await release.promise;
+        return route.fulfill({
+          status: 400,
+          json: {
+            field: 'theme',
+            code: 'invalid_value',
+            error: 'Theme unavailable.',
+          },
+        });
+      }
+      saved = snapshot('saved', changes);
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  try {
+    await theme.selectOption('dark');
+    await expect.poll(() => writes.length).toBe(1);
+    await theme.selectOption('light');
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(() => saved.overrides.theme).toBe('light');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(writes).toEqual([{ theme: 'dark' }, { theme: 'light' }]);
+});
+
+test('discarding a rejected reset restores the most recently confirmed account choice', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: alice });
+  let saved = snapshot('initial', { theme: 'light' });
+  const writes: unknown[] = [];
+  await page.route('**/api/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      writes.push(route.request().postDataJSON().changes);
+      return route.fulfill({
+        status: 400,
+        json: {
+          field: 'theme',
+          code: 'invalid_value',
+          error: 'Choose a theme.',
+        },
+      });
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/preferences');
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  await expect(theme).toHaveValue('light');
+  await theme.selectOption('');
+  await expect(theme).toHaveAccessibleDescription(/Choose a theme/);
+  await expect(theme).toHaveAttribute('aria-invalid', 'true');
+  saved = snapshot('updated', { theme: 'dark', showSuggestions: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions' })).toBeChecked();
+  await page.getByRole('button', { name: 'Discard change to Theme' }).click();
+  await expect(theme).toHaveValue('dark');
+  await expect(theme).not.toHaveAttribute('aria-invalid', 'true');
+  expect(writes).toEqual([{ theme: null }]);
+});
+
 test('a partial browser import reports persisted choices and retries only the remainder', async ({
   page,
 }) => {
@@ -1509,7 +1633,7 @@ test('rapid edits use the revision from the preceding save', async ({ page }) =>
   ).toBeVisible();
 });
 
-test('a failed account save can be retried without writing the browser preference', async ({
+test('an error naming an unsent field can be retried without writing the browser preference', async ({
   page,
 }) => {
   await mockAPI(page, { config: alice });
@@ -1520,7 +1644,10 @@ test('a failed account save can be retried without writing the browser preferenc
     patches.push(route.request().postDataJSON());
     if (patches.length === 1) {
       await release.promise;
-      return route.fulfill({ status: 503 });
+      return route.fulfill({
+        status: 400,
+        json: { field: 'theme', code: 'invalid_value', error: 'Choose a theme.' },
+      });
     }
     return route.fulfill({ json: snapshot('saved', { showSuggestions: true }) });
   });
@@ -1535,6 +1662,7 @@ test('a failed account save can be retried without writing the browser preferenc
     release.resolve();
   }
   await expect(control).toHaveAccessibleDescription(/Could not save/);
+  await expect(page.getByRole('button', { name: /Discard change/ })).toHaveCount(0);
   await expect(control).toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem('hister-show-suggestions'))).toBeNull();
   await page.getByRole('button', { name: 'Retry save' }).click();

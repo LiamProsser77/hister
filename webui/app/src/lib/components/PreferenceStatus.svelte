@@ -26,6 +26,11 @@
       ? preferences.conflicts.filter((field) => field.key === preferenceKey)
       : preferences.conflicts,
   );
+  const rejections = $derived(
+    preferenceKey
+      ? preferences.rejections.filter((field) => field.key === preferenceKey)
+      : preferences.rejections,
+  );
   const problems: Partial<Record<typeof preferences.status, { message: string; action: string }>> =
     {
       'load-error': { message: 'Could not load account preferences.', action: 'Retry load' },
@@ -42,6 +47,24 @@
   const problem = $derived(status && problems[status]);
 </script>
 
+{#if !sessionOnly}
+  {#each rejections as field (field.key)}
+    <div class="flex flex-wrap items-center gap-x-2">
+      <p {id} role="alert" class="text-nogon-rose text-xs">
+        Could not save “{preferenceFields[field.key].label}”. {field.message}
+      </p>
+      <Button
+        variant="link"
+        size="sm"
+        aria-label={`Discard change to ${preferenceFields[field.key].label}`}
+        aria-describedby={id}
+        onclick={() => preferences.discard(field.key)}
+      >
+        Discard change
+      </Button>
+    </div>
+  {/each}
+{/if}
 {#if status === 'conflict' || status === 'save-error'}
   {#each conflicts as field (field.key)}
     <fieldset class="border-border-brand-muted space-y-1 border p-2 text-sm">

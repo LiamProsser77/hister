@@ -13,10 +13,20 @@ import {
 
 type Overrides = Partial<Record<PreferenceKey, PreferenceValue>>;
 type Value = PreferenceValue | null;
-type Draft = Partial<Record<PreferenceKey, { original: Value; value: Value }>>;
+type Draft = Partial<Record<PreferenceKey, { original: Value; value: Value; rejection?: string }>>;
 type Conflict = { key: PreferenceKey; local: Value; saved: Value };
 type Snapshot = { revision: string; overrides: Overrides };
-type Status = 'loading' | 'ready' | 'saving' | 'load-error' | 'save-error' | 'conflict';
+type Status =
+  'loading' | 'ready' | 'saving' | 'load-error' | 'save-error' | 'conflict' | 'rejected';
+
+class PreferenceFieldError extends Error {
+  constructor(
+    readonly key: PreferenceKey,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 function readOverrides(raw: unknown): Overrides {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
@@ -35,14 +45,16 @@ function readOverrides(raw: unknown): Overrides {
 function compareDraft(draft: Draft, overrides: Overrides) {
   const changes: Changes = {};
   const conflicts: Conflict[] = [];
+  const rejections: { key: PreferenceKey; message: string }[] = [];
   for (const key of preferenceKeys) {
     const edit = draft[key];
     if (!edit) continue;
     const saved = overrides[key] ?? null;
-    if (saved === edit.original) changes[key] = edit.value;
+    if (edit.rejection) rejections.push({ key, message: edit.rejection });
+    else if (saved === edit.original) changes[key] = edit.value;
     else conflicts.push({ key, local: edit.value, saved });
   }
-  return { changes, conflicts };
+  return { changes, conflicts, rejections };
 }
 
 function confirms(snapshot: Snapshot, changes: Changes) {
@@ -82,8 +94,20 @@ export class AccountPreferences {
       redirectOnForbidden: false,
       signal: this.lifetime.signal,
     });
-    if (!response.ok)
+    if (!response.ok) {
+      if (patch && response.status === 400) {
+        const problem = await response.json().catch(() => null);
+        if (
+          typeof problem?.field === 'string' &&
+          Object.hasOwn(patch.changes, problem.field) &&
+          typeof problem.error === 'string' &&
+          problem.error.trim()
+        ) {
+          throw new PreferenceFieldError(problem.field as PreferenceKey, problem.error);
+        }
+      }
       throw new Error('Account preferences request failed', { cause: response.status });
+    }
     const body = await response.json();
     if (body?.user_id !== this.userId || typeof body.revision !== 'string' || !body.revision) {
       throw new Error('Invalid account preference snapshot');
@@ -96,19 +120,27 @@ export class AccountPreferences {
     return this.comparison.conflicts;
   }
 
+  get rejections() {
+    return this.comparison.rejections;
+  }
+
+  get editable() {
+    return this.status === 'ready' || this.status === 'saving' || this.status === 'rejected';
+  }
+
   read(key: PreferenceKey): PreferenceChoice {
     const edit = this.draft[key];
     if (!edit) return { value: this.snapshot?.overrides[key], temporary: false };
     let saveStatus: PreferenceChoice['saveStatus'] = 'saving';
-    if (this.status === 'save-error' || this.status === 'conflict') {
+    if (edit.rejection) saveStatus = 'rejected';
+    else if (this.status === 'save-error' || this.status === 'conflict') {
       saveStatus = this.conflicts.some((field) => field.key === key) ? 'conflict' : 'save-error';
     }
     return { value: edit.value ?? undefined, temporary: false, saveStatus };
   }
 
   writeChanges(changes: Changes) {
-    if (!this.snapshot || this.paused || (this.status !== 'ready' && this.status !== 'saving'))
-      return;
+    if (!this.snapshot || this.paused || !this.editable) return;
     const draft = { ...this.draft };
     for (const key of preferenceKeys) {
       const value = changes[key];
@@ -129,6 +161,14 @@ export class AccountPreferences {
     else delete remaining[key];
     this.draft = remaining;
     void this.sync(this.status === 'save-error');
+  }
+
+  discard(key: PreferenceKey) {
+    if (this.paused || !this.draft[key]?.rejection) return;
+    const remaining = { ...this.draft };
+    delete remaining[key];
+    this.draft = remaining;
+    if (this.status === 'rejected' && !this.rejections.length) this.status = 'ready';
   }
 
   private accept(snapshot: Snapshot) {
@@ -165,6 +205,15 @@ export class AccountPreferences {
         return 'confirmed';
       }
     } catch (error) {
+      if (error instanceof PreferenceFieldError) {
+        // The entire patch failed validation. Only the submitted value for this field is rejected.
+        this.sent = {};
+        const edit = this.draft[error.key];
+        if (edit && edit.value === changes[error.key]) {
+          this.draft = { ...this.draft, [error.key]: { ...edit, rejection: error.message } };
+        }
+        return 'rejected';
+      }
       stale = error instanceof Error && error.cause === 409;
       if (stale) this.sent = {};
     }
@@ -182,7 +231,7 @@ export class AccountPreferences {
       const changes = this.comparison.changes;
       if (!Object.keys(changes).length) return;
       const result = await this.saveBatch(this.snapshot.revision, changes);
-      if (result === 'confirmed') continue;
+      if (result === 'confirmed' || result === 'rejected') continue;
       // Reapply independent edits once. A continuously changing account can be retried by the user.
       if (result !== 'stale' || rebased) return;
       rebased = true;
@@ -203,10 +252,14 @@ export class AccountPreferences {
       }
       await this.saveChanges();
       if (Object.keys(this.comparison.changes).length) this.status = 'save-error';
-      else this.status = this.conflicts.length ? 'conflict' : 'ready';
+      else if (this.conflicts.length) this.status = 'conflict';
+      else this.status = this.rejections.length ? 'rejected' : 'ready';
     } catch {
       if (!this.lifetime.signal.aborted)
-        this.status = Object.keys(this.draft).length ? 'save-error' : 'load-error';
+        this.status =
+          Object.keys(this.comparison.changes).length || this.conflicts.length
+            ? 'save-error'
+            : 'load-error';
     } finally {
       this.running = false;
       if (this.refreshQueued) {

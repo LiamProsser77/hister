@@ -60,6 +60,7 @@
     <input
       type="checkbox"
       checked={preference.value === true}
+      aria-invalid={preference.saveStatus === 'rejected'}
       aria-describedby={describedBy}
       {disabled}
       onchange={(event) => preferences.set(preferenceKey, event.currentTarget.checked)}
@@ -80,6 +81,7 @@
       value={rangeValue}
       aria-label={field.label}
       aria-valuetext={rangeLabel}
+      aria-invalid={preference.saveStatus === 'rejected'}
       aria-describedby={describedBy}
       {disabled}
       oninput={(event) => (draft = event.currentTarget.valueAsNumber)}
@@ -102,6 +104,7 @@
     <select
       class="border-brutal-border bg-card-surface text-text-brand rounded-sm border px-2 py-1.5 text-sm"
       value={preference.overridden ? preference.value : ''}
+      aria-invalid={preference.saveStatus === 'rejected'}
       aria-describedby={describedBy}
       {disabled}
       onchange={(event) => preferences.select(preferenceKey, event.currentTarget.value)}
