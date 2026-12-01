@@ -72,6 +72,7 @@
   import * as Dialog from '@nogon/components/ui/dialog';
   import * as Card from '@nogon/components/ui/card';
   import * as DropdownMenu from '@nogon/components/ui/dropdown-menu';
+  import { Popover } from 'bits-ui';
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import { ScrollArea } from '@nogon/components/ui/scroll-area';
   import {
@@ -500,7 +501,7 @@
   let facetsCache = $state(new Map<string, FacetsResult>());
   let facetsLoading = $state(false);
   let filtersDropdownOpen = $state(false);
-  let actionsDropdownOpen = $state(false);
+  let actionsOpen = $state(false);
   let sortDropdownOpen = $state(false);
   // Maps facet name (e.g. "domains", "languages") to the requested top-N size.
   let facetSizes = $state(new Map<string, number>());
@@ -919,7 +920,7 @@
 
   function cancelDeleteAll() {
     showDeleteAllConfirm = false;
-    actionsDropdownOpen = true;
+    actionsOpen = true;
   }
 
   const resultStates = new Map<string, ResultState>();
@@ -1228,7 +1229,7 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || isIMEKeyboardEvent(e)) return;
+    if (actionsOpen || e.defaultPrevented || isIMEKeyboardEvent(e)) return;
     if (deleteDialog?.handleKeydown(e)) return;
     const isInputFocus =
       document.activeElement instanceof HTMLInputElement ||
@@ -1734,7 +1735,7 @@
                       : 'text-text-brand-muted hover:text-nogon-indigo'}"
                     aria-pressed={semanticOn}
                     aria-describedby={preferences.read('useSemanticSearch').saveStatus &&
-                    !actionsDropdownOpen
+                    !actionsOpen
                       ? 'semantic-save-status'
                       : props['aria-describedby']}
                     aria-label="Toggle semantic search"
@@ -1772,7 +1773,7 @@
           {/if}
         </div>
       </div>
-      {#if semanticAvailable && !actionsDropdownOpen}
+      {#if semanticAvailable && !actionsOpen}
         <PreferenceStatus preferenceKey="useSemanticSearch" id="semantic-save-status" />
       {/if}
       <PreferenceStatus preferenceKey="openSearchPanel" />
@@ -2103,8 +2104,8 @@
                     Web
                   </Button>
                 {/if}
-                <DropdownMenu.Root bind:open={actionsDropdownOpen}>
-                  <DropdownMenu.Trigger>
+                <Popover.Root bind:open={actionsOpen}>
+                  <Popover.Trigger>
                     {#snippet child({ props })}
                       <Button
                         {...props}
@@ -2112,116 +2113,114 @@
                         size="icon"
                         aria-label="Actions"
                         title="Actions"
-                        class="font-inter {actionsDropdownOpen
+                        class="font-inter {actionsOpen
                           ? 'text-nogon-indigo'
                           : 'text-text-brand-muted hover:text-nogon-indigo'}"
                       >
                         <Ellipsis class="size-4" />
                       </Button>
                     {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content
-                    align="end"
-                    class="border-brutal-border bg-card-surface w-80 max-w-[calc(100vw-1rem)] rounded-none border-[3px] p-3 shadow-[4px_4px_0_var(--brutal-shadow)]"
-                  >
-                    <div class="space-y-3">
-                      <PreferenceGroup group="search" />
-                      <PreferenceStatus sessionOnly />
-                      <a
-                        href={resolve('/preferences')}
-                        class="font-inter text-nogon-indigo inline-block text-xs font-semibold underline underline-offset-2"
-                        onkeydown={(event) => {
-                          if (event.key !== 'Escape') event.stopPropagation();
-                        }}
-                      >
-                        My preferences
-                      </a>
-                      <Separator class="bg-border-brand-muted" />
-                      {#if hasResults && previewState.isDesktop && !previewState.panelOpen && previewState.available}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="font-inter text-text-brand-secondary hover:text-nogon-indigo w-full justify-start gap-2 text-xs"
-                          onclick={() => {
-                            previewState.setPanelOpen(true);
-                            actionsDropdownOpen = false;
-                          }}
-                          onkeydown={(event) => {
-                            if (event.key !== 'Escape') event.stopPropagation();
-                          }}
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      aria-label="Search actions"
+                      sideOffset={4}
+                      align="end"
+                      class="border-brutal-border bg-card-surface z-50 max-h-(--bits-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-none border-[3px] p-3 shadow-[4px_4px_0_var(--brutal-shadow)]"
+                    >
+                      <div class="space-y-3">
+                        <PreferenceGroup group="search" />
+                        <PreferenceStatus sessionOnly />
+                        <a
+                          href={resolve('/preferences')}
+                          class="font-inter text-nogon-indigo inline-block text-xs font-semibold underline underline-offset-2"
                         >
-                          <Eye class="size-3" />
-                          Show preview
-                        </Button>
+                          My preferences
+                        </a>
                         <Separator class="bg-border-brand-muted" />
-                      {/if}
-                      {#if hasResults}
-                        <div class="space-y-2">
-                          <p
-                            class="font-inter text-text-brand-muted flex items-center gap-1.5 text-xs font-semibold"
+                        {#if hasResults && previewState.isDesktop && !previewState.panelOpen && previewState.available}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="font-inter text-text-brand-secondary hover:text-nogon-indigo w-full justify-start gap-2 text-xs"
+                            onclick={() => {
+                              previewState.setPanelOpen(true);
+                              actionsOpen = false;
+                            }}
                           >
-                            <Download class="size-3" />
-                            Export Results
-                          </p>
-                          <div class="flex flex-wrap gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                              onclick={() => exportJSON(lastResults!)}
-                            >
-                              JSON
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                              onclick={() => exportCSV(lastResults!, query)}
-                            >
-                              CSV
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                              onclick={() => exportRSS(lastResults!, query)}
-                            >
-                              RSS
-                            </Button>
-                          </div>
-                        </div>
-                        {#if config.canWrite}
+                            <Eye class="size-3" />
+                            Show preview
+                          </Button>
                           <Separator class="bg-border-brand-muted" />
+                        {/if}
+                        {#if hasResults}
                           <div class="space-y-2">
                             <p
-                              class="font-inter text-nogon-rose flex items-center gap-1.5 text-xs font-semibold"
+                              class="font-inter text-text-brand-muted flex items-center gap-1.5 text-xs font-semibold"
                             >
-                              <Trash2 class="size-3" />
-                              Danger Zone
+                              <Download class="size-3" />
+                              Export Results
                             </p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="border-nogon-rose text-nogon-rose hover:bg-nogon-rose/10 h-7 w-full border-[2px] text-xs"
-                              onclick={() => {
-                                actionsDropdownOpen = false;
-                                showDeleteAllConfirm = true;
-                              }}
-                            >
-                              <Trash2 class="size-3" />
-                              Delete all matching results
-                            </Button>
+                            <div class="flex flex-wrap gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
+                                onclick={() => exportJSON(lastResults!)}
+                              >
+                                JSON
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
+                                onclick={() => exportCSV(lastResults!, query)}
+                              >
+                                CSV
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
+                                onclick={() => exportRSS(lastResults!, query)}
+                              >
+                                RSS
+                              </Button>
+                            </div>
                           </div>
+                          {#if config.canWrite}
+                            <Separator class="bg-border-brand-muted" />
+                            <div class="space-y-2">
+                              <p
+                                class="font-inter text-nogon-rose flex items-center gap-1.5 text-xs font-semibold"
+                              >
+                                <Trash2 class="size-3" />
+                                Danger Zone
+                              </p>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="border-nogon-rose text-nogon-rose hover:bg-nogon-rose/10 h-7 w-full border-[2px] text-xs"
+                                onclick={() => {
+                                  actionsOpen = false;
+                                  showDeleteAllConfirm = true;
+                                }}
+                              >
+                                <Trash2 class="size-3" />
+                                Delete all matching results
+                              </Button>
+                            </div>
+                          {/if}
                         {/if}
-                      {/if}
-                      {#if !searchPending && lastResults?.search_duration}
-                        <p class="font-inter text-text-brand-muted text-xs">
-                          Search time: {lastResults.search_duration}
-                        </p>
-                      {/if}
-                    </div>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                        {#if !searchPending && lastResults?.search_duration}
+                          <p class="font-inter text-text-brand-muted text-xs">
+                            Search time: {lastResults.search_duration}
+                          </p>
+                        {/if}
+                      </div>
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               </div>
             </div>
 

@@ -35,6 +35,72 @@ async function mockSemanticResults(page: Page) {
   return queries;
 }
 
+test('Search Actions keeps keyboard focus through preferences, resets and exports', async ({
+  page,
+}) => {
+  await mockAPI(page, {
+    canWrite: false,
+    config: {
+      showSuggestions: true,
+      semanticEnabled: true,
+      disablePreviews: true,
+      semanticWeight: 0.4,
+    },
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('hister-show-suggestions', 'false');
+    localStorage.setItem('hister-semantic-on', 'true');
+  });
+  await page.goto('/?q=article');
+  await expect(page.locator('[data-result]')).toHaveCount(1);
+  const actions = page.getByRole('button', { name: 'Actions', exact: true });
+  await actions.press('Enter');
+  const suggestions = page.getByRole('checkbox', { name: 'Show suggestions' });
+  const reset = page.getByRole('button', { name: 'Use default for Show suggestions' });
+  await expect(suggestions).toBeFocused();
+  for (const control of [
+    reset,
+    page.getByRole('checkbox', { name: 'Open results in a new tab' }),
+    page.getByRole('checkbox', { name: 'Always expand snippets' }),
+    page.getByRole('checkbox', { name: 'Use semantic search' }),
+    page.getByRole('button', { name: 'Use default for Use semantic search' }),
+    page.getByRole('slider', { name: 'Similarity threshold' }),
+    page.getByRole('slider', { name: 'Semantic weight' }),
+  ]) {
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+  }
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('slider', { name: 'Semantic weight' })).toHaveValue('0.45');
+  const link = page.getByRole('link', { name: 'My preferences', exact: true });
+  for (const control of [
+    page.getByRole('button', { name: 'Use default for Semantic weight' }),
+    link,
+    page.getByRole('button', { name: 'JSON', exact: true }),
+    page.getByRole('button', { name: 'CSV', exact: true }),
+    page.getByRole('button', { name: 'RSS', exact: true }),
+    suggestions,
+  ]) {
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  const last = page.getByRole('button', { name: 'RSS', exact: true });
+  await expect(last).toBeFocused();
+  await page.keyboard.press('/');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(reset).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(suggestions).toBeChecked();
+  await expect(suggestions).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(link).toHaveCount(0);
+  await expect(actions).toBeFocused();
+  await expect(page.getByRole('searchbox')).toHaveValue('article');
+});
+
 test('semantic search honors legacy browser choices and shares changes with an open search', async ({
   page,
   context,
@@ -1047,13 +1113,14 @@ for (const [query, deletionQuery] of [
     await page.getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('button', { name: 'Delete all matching results', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Delete all matching results' });
+    const actions = page.getByRole('dialog', { name: 'Search actions' });
     await expect(confirmation).toBeVisible();
-    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(actions).toHaveCount(0);
     await expect(confirmation).toContainText('all 6 result(s)');
     expect(requests).toHaveLength(0);
     await confirmation.getByRole('button', { name: 'No', exact: true }).click();
     await expect(confirmation).toHaveCount(0);
-    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(actions).toBeVisible();
     await expect(page.locator('[data-result]')).toHaveCount(6);
     expect(requests).toHaveLength(0);
     await page.getByRole('button', { name: 'Delete all matching results', exact: true }).click();

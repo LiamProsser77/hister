@@ -46,7 +46,8 @@
   }
 
   function keepControlKeys(event: KeyboardEvent) {
-    if (event.key !== 'Escape') event.stopPropagation();
+    // Inline preview and History controls share their page's result shortcuts.
+    if (compact && event.key !== 'Escape') event.stopPropagation();
   }
 </script>
 

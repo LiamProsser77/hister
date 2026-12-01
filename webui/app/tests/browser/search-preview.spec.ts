@@ -1099,20 +1099,20 @@ test('the compact toolbar keeps filters and sorting visible and secondary action
     'https://example.com/search?q=article%20sort%3Adate',
   );
   await actions.click();
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('link', { name: 'Search the web' })).toHaveCount(0);
-  await expect(menu.getByText('Search time: 12.34ms', { exact: true })).toBeVisible();
-  await expect(menu.getByRole('checkbox', { name: 'Always expand snippets' })).toBeVisible();
-  await expect(menu.getByRole('button', { name: 'JSON', exact: true })).toBeVisible();
-  await expect(menu.getByRole('button', { name: 'Delete all matching results' })).toHaveCount(0);
+  const panel = page.getByRole('dialog', { name: 'Search actions' });
+  await expect(panel.getByRole('link', { name: 'Search the web' })).toHaveCount(0);
+  await expect(panel.getByText('Search time: 12.34ms', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('checkbox', { name: 'Always expand snippets' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'JSON', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Delete all matching results' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   if (!isMobile) {
     await page.setViewportSize({ width: 1280, height: 812 });
     await page.getByRole('button', { name: 'Close preview', exact: true }).click();
     await expect(toolbar.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
     await actions.click();
-    await menu.getByRole('button', { name: 'Show preview', exact: true }).click();
-    await expect(menu).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Show preview', exact: true }).click();
+    await expect(panel).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Close preview', exact: true })).toBeVisible();
   }
   await input.fill('missing');
