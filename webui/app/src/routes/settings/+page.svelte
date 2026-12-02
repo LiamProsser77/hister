@@ -7,6 +7,7 @@
   import { Badge } from '@nogon/components/ui/badge';
   import { Button } from '@nogon/components/ui/button';
   import { Input } from '@nogon/components/ui/input';
+  import { toast } from '@nogon/components/ui/sonner';
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import * as Dialog from '@nogon/components/ui/dialog';
   import { Search, TriangleAlert } from '@lucide/svelte';
@@ -273,6 +274,10 @@
     message = '';
   }
 
+  function showSavedToast(subject: string) {
+    if (!destroyed) toast.success(`Saved ${subject} for this instance.`, { id: 'settings-save' });
+  }
+
   async function finishAccess(outcome: 'confirmed' | 'cancelled' | 'ended') {
     const finish = beginWork('reconnecting');
     clearDraft();
@@ -287,6 +292,7 @@
       requireRefresh(false);
       problem = '';
       message = result;
+      if (outcome === 'confirmed') showSavedToast('access settings');
     } catch {
       requireRefresh();
       message = '';
@@ -628,6 +634,12 @@
       showActivity('reconnecting', uninterrupted ? 'Reading active settings…' : undefined);
       await readActive();
       message = 'Settings saved and applied.';
+      const path = draft.edits[0].path;
+      showSavedToast(
+        draft.edits.length === 1
+          ? `“${settings.fields.find((field) => field.path === path)?.label ?? path}”`
+          : `${draft.edits.length} settings`,
+      );
     } catch (error) {
       const activity = workflow.phase === 'working' ? workflow.activity : undefined;
       const submitted = activity === 'applying' || activity === 'reconnecting';

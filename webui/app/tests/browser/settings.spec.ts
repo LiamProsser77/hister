@@ -71,6 +71,10 @@ test('settings schema definitions are checked by TypeScript', async () => {
   ).toBe('');
 });
 
+function notifications(page: Page) {
+  return page.getByRole('region', { name: /Notifications/ }).getByRole('listitem');
+}
+
 async function settingsAPI(page: Page, config: Record<string, unknown> = {}) {
   const publicConfig: Record<string, unknown> = { canConfigure: true, ...config };
   await mockAPI(page, { config: publicConfig });
@@ -492,6 +496,7 @@ for (const operation of ['confirm', 'cancel'] as const) {
     await expect(page.getByRole('heading', { name: 'Confirm working access' })).toBeVisible();
     await expect(page.getByRole('timer')).toContainText(/1:\d\d|2:00/);
     await expect(page.getByText('Settings saved and applied.', { exact: true })).toHaveCount(0);
+    await expect(notifications(page)).toHaveCount(0);
     expect(completions).toEqual([]);
     const stored = await page.evaluate(() =>
       JSON.stringify({ ...localStorage, ...sessionStorage }),
@@ -506,6 +511,9 @@ for (const operation of ['confirm', 'cancel'] as const) {
       .click();
     await expect(page.getByRole('status')).toHaveText(
       operation === 'confirm' ? 'Settings confirmed and saved.' : 'Previous settings restored.',
+    );
+    await expect(notifications(page)).toHaveText(
+      operation === 'confirm' ? ['Saved access settings for this instance.'] : [],
     );
     expect(completions).toEqual([
       {
@@ -2042,6 +2050,7 @@ test('embedding endpoint is visible and saves and resets as an ordinary URL', as
   await input.fill('https://new.example/embeddings');
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Settings saved and applied.');
+  await expect(notifications(page)).toHaveText(['Saved “Embedding endpoint” for this instance.']);
   expect(drafts[0].edits).toEqual([
     { path: value.path, action: 'set', value: 'https://new.example/embeddings' },
   ]);
@@ -2051,6 +2060,7 @@ test('embedding endpoint is visible and saves and resets as an ordinary URL', as
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Settings saved and applied.');
   expect(drafts[1].edits).toEqual([{ path: value.path, action: 'reset' }]);
+  await expect(notifications(page)).toHaveText(['Saved “Embedding endpoint” for this instance.']);
 });
 
 test('only semantic settings changed on disk appear in the pending preview', async ({ page }) => {
@@ -2870,6 +2880,7 @@ test('the draft cannot be discarded while saving and the count clears after succ
     expect(discardBox.y).toBe(saveBox.y);
     finishApply();
     await expect(status).toHaveText('Reading active settings…');
+    await expect(notifications(page)).toHaveCount(0);
     await expect(save).toBeDisabled();
     await expect(discard).toBeDisabled();
     await expect(status).toBeInViewport();
@@ -2879,6 +2890,7 @@ test('the draft cannot be discarded while saving and the count clears after succ
     finishRefresh();
   }
   await expect(status).toHaveText('Settings saved and applied.');
+  await expect(notifications(page)).toHaveText(['Saved 2 settings for this instance.']);
   await expect(status).toBeInViewport();
   await expect(page.getByRole('status')).toHaveCount(1);
   await expect(title).toHaveValue('Saved draft');
@@ -3564,6 +3576,7 @@ test('a lost save response rereads active state without replaying the save', asy
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'response was lost' })).toBeVisible();
   await expect.poll(() => readsAfterSave).toBeGreaterThan(0);
+  await expect(notifications(page)).toHaveCount(0);
   expect(saves).toBe(1);
   await expect(page.getByRole('button', { name: 'Save and apply', exact: true })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
