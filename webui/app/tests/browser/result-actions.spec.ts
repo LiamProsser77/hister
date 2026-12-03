@@ -105,7 +105,7 @@ test('semantic search honors legacy browser choices and shares changes with an o
   page,
   context,
 }) => {
-  const config = { semanticEnabled: true, similarityThreshold: 0.34, semanticWeight: 0.8 };
+  const config = { semanticEnabled: true, similarityThreshold: 0.341, semanticWeight: 0.8 };
   await mockAPI(page, { config });
   const queries = await mockSemanticResults(page);
   await page.goto('/preferences');
@@ -117,7 +117,7 @@ test('semantic search honors legacy browser choices and shares changes with an o
   await page.goto('/?q=article');
   const titles = page.locator('[data-result-link]');
   await expect(titles).toHaveText(['Keyword match', 'Similar match']);
-  expect(queries.map((q) => q.semantic_threshold)).toEqual([0.34]);
+  expect(queries.map((q) => q.semantic_threshold)).toEqual([0.341]);
 
   const personal = await context.newPage();
   await mockAPI(personal, { config });
@@ -126,14 +126,22 @@ test('semantic search honors legacy browser choices and shares changes with an o
   const threshold = personal.getByRole('slider', { name: 'Similarity threshold', exact: true });
   const weight = personal.getByRole('slider', { name: 'Semantic weight', exact: true });
   await expect(enabled).toBeChecked();
-  await expect(threshold).toHaveAccessibleDescription('Instance default (0.34)');
+  await expect(threshold).toHaveValue('0.341');
+  await expect(threshold).toHaveAccessibleDescription(/Using instance default \(0\.341\)/);
+  await expect(threshold).toHaveAccessibleDescription(/Higher values require a closer match/);
+  const reset = personal.getByRole('button', { name: 'Use default for Similarity threshold' });
+  await expect(reset).toHaveCount(0);
   await expect(weight).toHaveValue('0');
   await weight.press('End');
   await expect(titles).toHaveText(['Similar match', 'Keyword match']);
   await threshold.press('End');
-  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.34, 1]);
+  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.341, 1]);
   await threshold.press('Home');
-  await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.34, 1, 0.34]);
+  await expect(threshold).toHaveValue('0.002');
+  await expect.poll(() => queries.at(-1)?.semantic_threshold).toBe(0.002);
+  await reset.click();
+  await expect(threshold).toHaveValue('0.341');
+  await expect.poll(() => queries.at(-1)?.semantic_threshold).toBe(0.341);
   expect(
     await personal.evaluate(() => localStorage.getItem('hister-semantic-threshold')),
   ).toBeNull();
@@ -201,7 +209,7 @@ test('account semantic search waits for its choices and saves once per slider ad
 
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
   const weight = page.getByRole('slider', { name: 'Semantic weight', exact: true });
-  await expect(weight).toHaveAccessibleDescription('Instance default (0)');
+  await expect(weight).toHaveAccessibleDescription('Using instance default (0)');
   await weight.scrollIntoViewIfNeeded();
   const box = (await weight.boundingBox())!;
   await page.mouse.move(box.x + 2, box.y + box.height / 2);
@@ -223,10 +231,13 @@ test('account semantic search waits for its choices and saves once per slider ad
   await page.keyboard.up('ArrowRight');
   await expect.poll(() => patches).toEqual([{ semanticWeight: 1 }, { similarityThreshold: 0.756 }]);
   await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.75, 0.756]);
-  await threshold.press('Home');
+  await page.getByRole('button', { name: 'Use default for Similarity threshold' }).click();
   await expect.poll(() => queries.map((q) => q.semantic_threshold)).toEqual([0.75, 0.756, 0]);
-  await expect(threshold).toHaveAttribute('aria-valuetext', 'Use instance default');
+  await expect(threshold).toHaveValue('0');
+  await expect(threshold).toHaveAccessibleDescription(/Using instance default \(0\)/);
   expect(patches.at(-1)).toEqual({ similarityThreshold: null });
+  await threshold.press('ArrowRight');
+  await expect.poll(() => patches.at(-1)).toEqual({ similarityThreshold: 0.002 });
   expect(
     await page.evaluate(() =>
       Object.keys(localStorage).filter((k) => k.startsWith('hister-semantic-')),
@@ -309,10 +320,10 @@ test('opening semantic controls leaves missing and malformed browser choices unt
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
   await expect(
     page.getByRole('slider', { name: 'Semantic weight', exact: true }),
-  ).toHaveAccessibleDescription('Instance default (0.45)');
+  ).toHaveAccessibleDescription('Using instance default (0.45)');
   await expect(
     page.getByRole('slider', { name: 'Similarity threshold', exact: true }),
-  ).toHaveAccessibleDescription('Instance default (0)');
+  ).toHaveAccessibleDescription(/Using instance default \(0\)/);
   await expect(page.getByRole('checkbox', { name: 'Use semantic search' })).not.toBeChecked();
   expect(
     await page.evaluate(() =>
@@ -375,7 +386,7 @@ for (const path of ['/?q=article', '/history']) {
     await page.goto('/?q=article');
     await page.getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('button', { name: 'Use default for Open results in a new tab' }).click();
-    await expect(control).toHaveAccessibleDescription('Instance default (on)');
+    await expect(control).toHaveAccessibleDescription('Using instance default (on)');
     await page.goto(path);
     await expectResultInNewTab(page, () => result.click());
     await expectResultInNewTab(page, () => page.keyboard.press('Enter'));

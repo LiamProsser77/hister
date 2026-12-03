@@ -1,6 +1,11 @@
 <script lang="ts">
   import { Button } from '@nogon/components/ui/button';
-  import { preferenceFields, preferenceValueLabel, type PreferenceKey } from '#lib/preferences.js';
+  import {
+    isPreferenceValue,
+    preferenceFields,
+    preferenceValueLabel,
+    type PreferenceKey,
+  } from '#lib/preferences.js';
   import { getPreferences } from '#lib/preferences.svelte.js';
   import PreferenceStatus from './PreferenceStatus.svelte';
 
@@ -19,15 +24,17 @@
   const disabled = $derived(contextDisabled || !preferences.canEdit(preferenceKey));
   let draft = $state<number>();
   let keyHeld = false;
-  const rangeValue = $derived(
-    draft ??
-      ('defaultAtMin' in field && !preference.overridden ? field.min : Number(preference.value)),
-  );
-  const rangeLabel = $derived(
-    'defaultAtMin' in field && rangeValue === field.min
-      ? 'Use instance default'
-      : String(rangeValue),
-  );
+  const rangeValue = $derived(draft ?? Number(preference.value));
+  const rangeBounds = $derived.by(() => {
+    if (field.kind !== 'number') return;
+    const value = Number(preference.value);
+    // An instance can use zero. Personal thresholds must be positive.
+    const min = 'exclusiveMin' in field ? Math.min(value, field.min + field.step) : field.min;
+    // Native range inputs round values between ticks, including values loaded from configuration.
+    const nearestTick = Math.round(value / field.step) * field.step;
+    const step = Math.abs(nearestTick - value) < Number.EPSILON ? field.step : 'any';
+    return { min, max: field.max, step };
+  });
 
   $effect(() => {
     if (disabled) {
@@ -38,10 +45,7 @@
 
   function commitRange() {
     keyHeld = false;
-    if (!disabled && draft !== undefined) {
-      if ('defaultAtMin' in field && draft === field.min) preferences.reset(preferenceKey);
-      else preferences.set(preferenceKey, draft);
-    }
+    if (!disabled && isPreferenceValue(preferenceKey, draft)) preferences.set(preferenceKey, draft);
     draft = undefined;
   }
 
@@ -72,16 +76,13 @@
   {:else if field.kind === 'number'}
     <span class="flex w-full justify-between gap-2">
       {field.label}
-      <span class="font-fira text-nogon-indigo" aria-hidden="true">{rangeLabel}</span>
+      <span class="font-fira text-nogon-indigo" aria-hidden="true">{rangeValue}</span>
     </span>
     <input
       type="range"
-      min={field.min}
-      max={field.max}
-      step={field.step}
+      {...rangeBounds}
       value={rangeValue}
       aria-label={field.label}
-      aria-valuetext={rangeLabel}
       aria-invalid={preference.saveStatus === 'rejected'}
       aria-describedby={describedBy}
       {disabled}
@@ -111,7 +112,7 @@
       onchange={(event) => preferences.select(preferenceKey, event.currentTarget.value)}
       onkeydown={keepControlKeys}
     >
-      <option value="">Use instance default</option>
+      <option value="">Use instance default ({defaultLabel})</option>
       {#each field.options as option (option.value)}
         <option value={option.value}>{option.label}</option>
       {/each}
@@ -119,7 +120,8 @@
   {/if}
 </label>
 <p id={sourceId} class="font-inter text-text-brand-muted text-xs" class:sr-only={compact}>
-  {preference.overridden ? 'Your choice. ' : ''}Instance default ({defaultLabel})
+  {preference.overridden ? 'Your choice. Instance default' : 'Using instance default'} ({defaultLabel})
+  {#if 'description' in field}{field.description}{/if}
 </p>
 {#if !compact && preference.overridden && field.kind !== 'choice'}
   <Button

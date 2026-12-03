@@ -272,7 +272,7 @@ test('account snippet defaults persist while individual choices survive a refres
     ]);
   await page.reload();
   await expect(preference).toBeEnabled();
-  await expect(preference).toHaveAccessibleDescription('Instance default (off)');
+  await expect(preference).toHaveAccessibleDescription('Using instance default (off)');
   expect(await page.evaluate(() => localStorage.getItem('hister-expanded-snippets'))).toBeNull();
 });
 

@@ -2,7 +2,7 @@
   import * as DropdownMenu from '@nogon/components/ui/dropdown-menu';
   import { Monitor, Moon, Sun } from '@lucide/svelte';
   import { getPreferences } from '#lib/preferences.svelte.js';
-  import { preferenceFields } from '#lib/preferences.js';
+  import { preferenceFields, preferenceValueLabel } from '#lib/preferences.js';
   import PreferenceStatus from './PreferenceStatus.svelte';
 
   const preferences = getPreferences();
@@ -24,7 +24,7 @@
   onValueChange={(value) => preferences.select('theme', value)}
 >
   <DropdownMenu.RadioItem class={themeMenuItem} value="" disabled={!preferences.editable}>
-    Use instance default
+    Use instance default ({preferenceValueLabel('theme', theme.defaultValue)})
   </DropdownMenu.RadioItem>
   {#each preferenceFields.theme.options as option (option.value)}
     {@const Icon = themeIcons[option.value]}

@@ -1164,7 +1164,7 @@ Semantic search is **opt-in** and disabled by default. It requires an OpenAI-com
 
 When your instance provides semantic search, turn on **Use semantic search** in **My preferences**, the search **Actions** menu, or beside the search box. All three controls share your choice. It starts off.
 
-Raise **Similarity threshold** to require a closer match and rerun the current search. Choose **Use instance default** at the left end of the slider to follow the instance threshold. Adjust **Semantic weight** to reorder the results already on screen. Both sliders save when you finish the adjustment.
+Both sliders show the value in use. Raise **Similarity threshold** to require a closer match and rerun the current search. Adjust **Semantic weight** to reorder the results already on screen. Changes save when you finish the adjustment. Choose **Use default** beside a slider to follow the instance value again.
 
 ### Processing
 

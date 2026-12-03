@@ -32,6 +32,7 @@ const previews: PreferenceCapability = {
 
 interface Field {
   label: string;
+  description?: string;
   group: PreferenceGroupKey;
   browserKey: string;
   // True covers every stored value. A string identifies the specific value older clients wrote.
@@ -54,7 +55,7 @@ type PreferenceField = Field &
         min: number;
         max: number;
         step: number;
-        defaultAtMin?: true;
+        exclusiveMin?: true;
         defaultValue: (config: AppConfig | null) => number;
       }
     | {
@@ -98,13 +99,14 @@ export const preferenceFields = {
   similarityThreshold: {
     kind: 'number',
     label: 'Similarity threshold',
+    description: 'Higher values require a closer match.',
     group: 'search',
     capability: semanticSearch,
     enabledBy: 'useSemanticSearch',
     min: 0,
     max: 1,
     step: 0.002,
-    defaultAtMin: true,
+    exclusiveMin: true,
     defaultValue: (config) => config?.similarityThreshold ?? 0.1,
     browserKey: 'hister-semantic-threshold',
     legacyMayBeDefault: true,
@@ -226,7 +228,7 @@ export function isPreferenceValue<K extends PreferenceKey>(
         typeof value === 'number' &&
         Number.isFinite(value) &&
         value <= field.max &&
-        ('defaultAtMin' in field ? value > field.min : value >= field.min)
+        ('exclusiveMin' in field ? value > field.min : value >= field.min)
       );
     case 'choice':
       return field.options.some((option) => option.value === value);

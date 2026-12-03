@@ -1594,7 +1594,7 @@ test('visitors can edit their preferences before searching', async ({ page }) =>
   const search = page.getByRole('region', { name: 'Search', exact: true });
   const control = search.getByRole('checkbox', { name: 'Show suggestions', exact: true });
   await expect(control).toBeChecked();
-  await expect(search.getByText('Instance default (on)', { exact: true })).toBeVisible();
+  await expect(search.getByText('Using instance default (on)', { exact: true })).toBeVisible();
   await control.focus();
   await control.press('Space');
   await expect(control).not.toBeChecked();
@@ -1649,7 +1649,7 @@ for (const scope of ['browser', 'account'] as const) {
     expect(reads).toBe(account ? 1 : 0);
     await page.getByRole('button', { name: 'Use default for Show suggestions' }).click();
     await expect(control).toBeChecked();
-    await expect(control).toHaveAccessibleDescription('Instance default (on)');
+    await expect(control).toHaveAccessibleDescription('Using instance default (on)');
     await page.goBack();
     const searchbox = page.getByRole('searchbox');
     await expect(searchbox).toHaveAttribute('aria-autocomplete', 'list');
@@ -2011,9 +2011,13 @@ test('the header and My preferences distinguish the device theme from the instan
   const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
   const menu = page.getByRole('button', { name: 'Open navigation menu' });
   await expect(theme).toHaveValue('');
-  await expect(theme).toHaveAccessibleDescription('Instance default (Dark)');
+  await expect(theme.locator('option:checked')).toHaveText('Use instance default (Dark)');
+  await expect(theme).toHaveAccessibleDescription('Using instance default (Dark)');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   await menu.click();
+  await expect(
+    page.getByRole('menuitemradio', { name: 'Use instance default (Dark)' }),
+  ).toBeChecked();
   await page.getByRole('menuitemradio', { name: 'Use device theme' }).click();
   await expect(theme).toHaveValue('system');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
