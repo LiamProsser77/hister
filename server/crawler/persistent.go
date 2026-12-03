@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/model"
 )
@@ -154,7 +155,7 @@ func (c *PersistentCrawler) persistentBFS(ctx context.Context, startURL string, 
 				}
 				return model.UpdateCrawlJobStatus(c.jobID, model.CrawlJobInterrupted)
 			}
-			log.Warn().Err(fetchErr).Str("url", cur.URL).Msg("crawler: failed to fetch page")
+			log.Warn().Err(fetchErr).Str("url", logging.URL(cur.URL)).Msg("crawler: failed to fetch page")
 			if err := model.UpdateCrawlURLStatus(cur.ID, model.CrawlURLFailed, fetchErr.Error()); err != nil {
 				return fmt.Errorf("failed to mark URL failed: %w", err)
 			}

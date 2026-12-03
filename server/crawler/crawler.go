@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 )
 
@@ -203,7 +204,7 @@ func (c *baseCrawler) bfsCrawl(ctx context.Context, startURL string, v *Validato
 
 		finalURL, htmlContent, links, err := c.fetcher.fetchPage(ctx, cur.rawURL)
 		if err != nil {
-			log.Warn().Err(err).Str("url", cur.rawURL).Msg("crawler: failed to fetch page")
+			log.Warn().Err(err).Str("url", logging.URL(cur.rawURL)).Msg("crawler: failed to fetch page")
 			continue
 		}
 

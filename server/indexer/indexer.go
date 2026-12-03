@@ -20,6 +20,7 @@ import (
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/files"
 	"github.com/asciimoo/nogon/files/extract"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor"
 	"github.com/asciimoo/nogon/server/indexer/querybuilder"
@@ -874,13 +875,13 @@ func (idx *Indexer) reindex(ctx context.Context, basePath string, rules *config.
 				origUpdated := d.Updated
 				if err := tmpIdx.processDocument(ctx, d); err != nil {
 					if errors.Is(err, document.ErrSensitiveContent) {
-						log.Warn().Err(err).Str("URL", d.URL).Msg("Skipping document, sensitive content")
+						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, sensitive content")
 						continue
 					} else if errors.Is(err, extractor.ErrNoExtractor) {
-						log.Warn().Err(err).Str("URL", d.URL).Msg("Skipping document, can't extract content")
+						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, can't extract content")
 						continue
 					} else if errors.Is(err, extractor.ErrExtractorAbort) {
-						log.Warn().Err(err).Str("URL", d.URL).Msg("Skipping document, extractor aborted")
+						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, extractor aborted")
 						continue
 					} else if errors.Is(err, document.ErrReadFile) {
 						log.Warn().Err(err).Str("Path", d.URL).Msg("Skipping document, can't read file")

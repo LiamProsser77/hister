@@ -94,6 +94,13 @@ description: 'Explore every configuration section, option, default value, enviro
       description: 'Path to a log file. Nogon creates or appends to this file instead of writing logs to standard error.',
     },
     {
+      name: 'log_full_urls',
+      type: 'bool',
+      defaultValue: 'false',
+      scopes: ['server'],
+      description: 'Logs full URLs including query strings and fragments. By default, query strings and fragments are stripped from logged URLs; enabling this can disclose session tokens, OAuth codes and states, API keys, and previewed document URLs in logs.',
+    },
+    {
       name: 'debug_sql',
       type: 'bool',
       defaultValue: 'false',

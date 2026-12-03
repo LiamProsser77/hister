@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/indexer"
 	"github.com/asciimoo/nogon/server/model"
 	"github.com/asciimoo/nogon/server/static"
@@ -480,6 +481,6 @@ func withLogging(h http.Handler) http.Handler {
 		start := time.Now()
 		lrw := &loggingResponseWriter{w, http.StatusOK}
 		h.ServeHTTP(lrw, r)
-		log.Info().Str("Method", r.Method).Int("Status", lrw.statusCode).Dur("LoadTimeMS", time.Since(start)).Str("URL", r.RequestURI).Msg("WEB")
+		log.Info().Str("Method", r.Method).Int("Status", lrw.statusCode).Dur("LoadTimeMS", time.Since(start)).Str("URL", logging.URL(r.RequestURI)).Msg("WEB")
 	})
 }
