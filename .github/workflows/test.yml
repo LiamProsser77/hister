@@ -191,6 +191,10 @@ jobs:
         if: steps.changes.outputs.skip != 'true'
         run: npm ci
 
+      - name: Install Chromium for the popup test
+        if: steps.changes.outputs.skip != 'true'
+        run: npm exec -w @nogon/ext -- playwright install --with-deps chromium
+
       - name: Run extension tests
         if: steps.changes.outputs.skip != 'true'
         run: npm test -w @nogon/ext

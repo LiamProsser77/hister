@@ -365,54 +365,55 @@
           >
             Save
           </Button>
+        </form>
 
+        <div class="flex items-center justify-between">
+          <Label
+            for="show-indexed-badge"
+            class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
+          >
+            Show indicator for indexed pages
+          </Label>
+          <Switch
+            id="show-indexed-badge"
+            bind:checked={showIndexedBadge}
+            onCheckedChange={toggleShowIndexedBadge}
+          />
+        </div>
+
+        {#if isAuthenticated(profileUserID)}
           <div class="flex items-center justify-between">
             <Label
-              for="show-indexed-badge"
+              for="submit-public-documents"
               class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
             >
-              Show indicator for indexed pages
+              Submit as public documents
             </Label>
             <Switch
-              id="show-indexed-badge"
-              bind:checked={showIndexedBadge}
-              onCheckedChange={toggleShowIndexedBadge}
+              id="submit-public-documents"
+              bind:checked={submitPublicDocuments}
+              onCheckedChange={toggleSubmitPublicDocuments}
             />
           </div>
+        {/if}
 
-          {#if isAuthenticated(profileUserID)}
-            <div class="flex items-center justify-between">
-              <Label
-                for="submit-public-documents"
-                class="font-outfit text-text-brand cursor-pointer text-sm font-bold"
-              >
-                Submit as public documents
-              </Label>
-              <Switch
-                id="submit-public-documents"
-                bind:checked={submitPublicDocuments}
-                onCheckedChange={toggleSubmitPublicDocuments}
-              />
-            </div>
-          {/if}
-
-          <div class="flex items-center justify-between">
-            <Label class="font-outfit text-text-brand text-sm font-bold">Theme</Label>
-            <button
-              onclick={toggleMode}
-              class="border-brutal-border hover:border-nogon-indigo flex cursor-pointer items-center gap-2 rounded border-[3px] bg-transparent px-3 py-1.5 transition-all"
-              aria-label="Toggle theme"
-            >
-              {#if mode.current === 'light'}
-                <Sun size={16} />
-                <span class="font-outfit text-text-brand text-sm font-bold">Light</span>
-              {:else}
-                <Moon size={16} />
-                <span class="font-outfit text-text-brand text-sm font-bold">Dark</span>
-              {/if}
-            </button>
-          </div>
-        </form>
+        <div class="flex items-center justify-between">
+          <Label class="font-outfit text-text-brand text-sm font-bold">Theme</Label>
+          <button
+            type="button"
+            onclick={toggleMode}
+            class="border-brutal-border hover:border-nogon-indigo flex cursor-pointer items-center gap-2 rounded border-[3px] bg-transparent px-3 py-1.5 transition-all"
+            aria-label="Toggle theme"
+          >
+            {#if mode.current === 'light'}
+              <Sun size={16} />
+              <span class="font-outfit text-text-brand text-sm font-bold">Light</span>
+            {:else}
+              <Moon size={16} />
+              <span class="font-outfit text-text-brand text-sm font-bold">Dark</span>
+            {/if}
+          </button>
+        </div>
       </Card.Content>
     </Card.Root>
   {:else}
