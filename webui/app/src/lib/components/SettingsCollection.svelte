@@ -6,7 +6,8 @@
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import { Pencil, Plus, Trash2 } from '@lucide/svelte';
   import {
-    choiceLabel,
+    settingValueSummary,
+    secretSummary,
     emptySettingValue,
     type SettingField,
     type SettingItemEditor,
@@ -169,38 +170,8 @@
     }
     return {
       title: dictionary ? name : `${field.label} ${index + 1}`,
-      detail: valueSummary(schema, value),
+      detail: settingValueSummary(schema, value),
     };
-  }
-
-  function valueSummary(schema: SettingSchema, value: unknown): string {
-    if (schema.sensitivity === 'secret' || schema.sensitivity === 'url')
-      return secretSummary(value);
-    if (!['none', 'mixed'].includes(schema.sensitivity)) return 'Value hidden';
-    if (schema.type === 'object') {
-      const item = (value ?? {}) as Record<string, unknown>;
-      return schema.properties
-        .map(
-          (property) => `${property.label}: ${valueSummary(property.schema, item[property.name])}`,
-        )
-        .join(' · ');
-    }
-    if (schema.type === 'list' && Array.isArray(value))
-      return value.map((item) => valueSummary(schema.items, item)).join(', ');
-    if (schema.type === 'dictionary')
-      return Object.entries((value ?? {}) as Record<string, unknown>)
-        .map(([name, item]) => `${name}: ${valueSummary(schema.items, item)}`)
-        .join(' · ');
-    if (schema.sensitivity !== 'none') return 'Value hidden';
-    if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
-    return choiceLabel(schema, String(value ?? ''));
-  }
-
-  function secretSummary(value: unknown) {
-    const secret = value as { action?: string; value?: string } | undefined;
-    if (secret?.action === 'keep') return 'Value stored';
-    if (secret?.action === 'replace' && secret.value) return 'New value';
-    return 'Empty value';
   }
 
   function focusEditor(node: HTMLElement) {

@@ -10,7 +10,7 @@
   import { toast } from '@nogon/components/ui/sonner';
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import * as Dialog from '@nogon/components/ui/dialog';
-  import { Search, TriangleAlert } from '@lucide/svelte';
+  import { ChevronDown, Search, TriangleAlert } from '@lucide/svelte';
   import { fetchConfig, resetConfig } from '#lib/api.js';
   import { accessChangeInitiator, publicConfig } from '#lib/stores.js';
   import { redirectToAuth } from '#lib/auth-navigation.js';
@@ -22,6 +22,7 @@
     findSettings,
     groupSettings,
     resolveSettingsDraft,
+    describeDraftValue,
     settingsRequest,
     readSettingsReview,
     reloadConfiguration,
@@ -72,6 +73,7 @@
   let message = $state(activityMessages.loading);
   let problem = $state('');
   let searchQuery = $state('');
+  let summaryOpen = $state(false);
   const busy = $derived(workflow.phase === 'working');
   const denied = $derived(workflow.phase === 'denied');
   const needsReload = $derived(
@@ -98,6 +100,20 @@
   );
   const editCount = $derived(editedPaths.size);
   const dirty = $derived(editCount > 0);
+  const draftRows = $derived(
+    Array.from(editedPaths, (path) => ({
+      path,
+      field: settings?.fields.find((field) => field.path === path),
+      active: values.get(path),
+      edit: draftSettings.edits[path],
+    })),
+  );
+  const uninterruptedDraft = $derived(
+    draftRows.every(({ field, edit }) => !edit || field?.applies_without_reload),
+  );
+  $effect(() => {
+    if (!dirty) summaryOpen = false;
+  });
   const conflictCount = $derived(Object.keys(conflicts).length);
   const pendingValues = $derived(
     new Map(settings?.pending?.values?.map((value) => [value.path, value]) ?? []),
@@ -603,6 +619,7 @@
       revision: settings.revision,
       edits: JSON.parse(JSON.stringify(Object.values(draftSettings.edits))),
     };
+    const uninterrupted = uninterruptedDraft;
     if (accepted && JSON.stringify(accepted.draft) !== JSON.stringify(draft)) {
       dismissReview();
       problem = 'The draft changed. Save and apply again to review the current changes.';
@@ -617,9 +634,6 @@
         message = 'Review the sensitive changes before applying this draft.';
         return;
       }
-      const uninterrupted = draft.edits.every((edit) =>
-        settings?.fields.some((field) => field.path === edit.path && field.applies_without_reload),
-      );
       showActivity('applying', uninterrupted ? 'Applying settings…' : undefined);
       const result = await settingsRequest<PendingAccess | { saved: boolean }>(
         '/apply',
@@ -1084,15 +1098,25 @@
                     </Button>
                   </div>
                 {/if}
-                <p
-                  aria-live="polite"
-                  aria-atomic="true"
-                  class="text-sm {dirty ? 'text-text-brand font-medium' : 'text-text-brand-muted'}"
-                >
-                  {dirty
-                    ? `${editCount} unsaved ${editCount === 1 ? 'change' : 'changes'}`
-                    : 'No unsaved changes'}
-                </p>
+                <div aria-live="polite" aria-atomic="true" class="text-sm">
+                  {#if dirty}
+                    <button
+                      type="button"
+                      aria-expanded={summaryOpen}
+                      aria-controls="settings-draft-summary"
+                      onclick={() => (summaryOpen = !summaryOpen)}
+                      class="text-text-brand hover:text-nogon-indigo inline-flex min-h-8 cursor-pointer items-center gap-1.5 font-medium"
+                    >
+                      {editCount} unsaved {editCount === 1 ? 'change' : 'changes'}
+                      <ChevronDown
+                        aria-hidden="true"
+                        class="size-4 {summaryOpen ? 'rotate-180' : ''}"
+                      />
+                    </button>
+                  {:else}
+                    <p class="text-text-brand-muted">No unsaved changes</p>
+                  {/if}
+                </div>
                 <p
                   role="status"
                   class="text-text-brand-muted text-xs break-words {message ? 'mt-1' : ''}"
@@ -1125,6 +1149,68 @@
                 </Button>
               </div>
             </div>
+            {#if dirty}
+              <section
+                id="settings-draft-summary"
+                aria-label="Draft changes"
+                hidden={!summaryOpen}
+                class="border-border-brand-muted mt-2 max-h-[30dvh] w-full max-w-5xl overflow-y-auto overscroll-contain border-t py-2 text-sm [overflow-wrap:anywhere]"
+              >
+                {#if summaryOpen}
+                  {#if draftRows.some(({ edit }) => edit)}
+                    <p class="mb-1 font-medium">
+                      {uninterruptedDraft
+                        ? 'Service will stay available while saving.'
+                        : 'Saving may briefly interrupt service.'}
+                    </p>
+                  {/if}
+                  <ul class="divide-border-brand-muted divide-y">
+                    {#each draftRows as { path, field, active, edit } (path)}
+                      <li class="space-y-1 py-2">
+                        <div class="font-medium">
+                          {#if field}
+                            <span class="text-text-brand-muted">
+                              {categoryLabels[field.category] ?? field.category} /
+                            </span>
+                            {#if active}
+                              <a
+                                href={categoryUrl(field.category, `setting-${path}-row`)}
+                                onclick={followSettingLink}
+                                class="text-nogon-indigo underline underline-offset-2"
+                              >
+                                {field.label}
+                              </a>
+                            {:else}
+                              {field.label}
+                            {/if}
+                          {:else}
+                            {path}
+                          {/if}
+                        </div>
+                        {#if field && active}
+                          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                            <dt class="text-text-brand-muted">Current</dt>
+                            <dd class="whitespace-pre-wrap">
+                              {describeDraftValue(field, active)}
+                            </dd>
+                            {#if edit}
+                              <dt class="text-text-brand-muted">Proposed</dt>
+                              <dd class="whitespace-pre-wrap">
+                                {describeDraftValue(field, active, edit, !!conflicts[path])}
+                              </dd>
+                            {/if}
+                          </dl>
+                        {/if}
+                        {#if conflicts[path]}<p>{conflicts[path]}</p>{/if}
+                        {#if visibleEditor?.path === path}<p>
+                            Unfinished item. Finish editing to include it in the draft.
+                          </p>{/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </section>
+            {/if}
           </div>
         </form>
       </div>

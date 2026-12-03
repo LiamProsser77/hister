@@ -119,6 +119,47 @@ export function choiceLabel(schema: SettingSchema, value: string): string {
   return schema.control === 'select' ? (schema.choice_labels?.[value] ?? value) : value;
 }
 
+export function settingValueSummary(schema: SettingSchema, value: unknown): string {
+  if (schema.sensitivity === 'secret' || schema.sensitivity === 'url')
+    return schema.type === 'string' ? secretSummary(value) : 'Value hidden';
+  if (!['none', 'mixed'].includes(schema.sensitivity)) return 'Value hidden';
+  if (schema.type === 'object') {
+    const item = (value ?? {}) as Record<string, unknown>;
+    return schema.properties
+      .map(
+        (property) =>
+          `${property.label}: ${settingValueSummary(property.schema, item[property.name])}`,
+      )
+      .join(' · ');
+  }
+  if (schema.type === 'list' && Array.isArray(value))
+    return value.map((item) => settingValueSummary(schema.items, item)).join(', ');
+  if (schema.type === 'dictionary')
+    return Object.entries((value ?? {}) as Record<string, unknown>)
+      .map(([name, item]) => `${name}: ${settingValueSummary(schema.items, item)}`)
+      .join(' · ');
+  if (schema.sensitivity !== 'none') return 'Value hidden';
+  if (schema.control === 'url' && typeof value === 'string' && value) {
+    try {
+      const url = new URL(value);
+      if (url.username || url.password) return 'URL with credentials (hidden)';
+    } catch {
+      return 'Invalid URL';
+    }
+  }
+  if (schema.control === 'number' && schema.unit && typeof value === 'number')
+    return `${value} ${schema.unit}`;
+  if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
+  return choiceLabel(schema, String(value ?? ''));
+}
+
+export function secretSummary(value: unknown) {
+  const secret = value as { action?: string; value?: string } | undefined;
+  if (secret?.action === 'keep') return 'Value stored';
+  if (secret?.action === 'replace' && secret.value) return 'New value';
+  return 'Empty value';
+}
+
 export interface SettingValue {
   path: string;
   value?: unknown;
@@ -190,6 +231,22 @@ export type SettingEdit =
 export function draftSettingValue(field: SettingField, active: SettingValue, edit?: SettingEdit) {
   if (edit?.action === 'reset') return field.default;
   return edit?.action === 'set' ? edit.value : active.value;
+}
+
+export function describeDraftValue(
+  field: SettingField,
+  active: SettingValue,
+  edit?: SettingEdit,
+  conflicted = false,
+) {
+  const value = draftSettingValue(field, active, edit);
+  if (!edit && value == null && active.secret_present) return 'Value stored (hidden)';
+  if (edit?.action === 'reset' && value === undefined) return 'Use inherited value';
+  // A retained collection or secret reference may belong to a previous schema.
+  if (conflicted && edit?.action === 'set' && value !== null && typeof value === 'object')
+    return 'Value hidden until the conflict is resolved';
+  const text = settingValueSummary(field.schema, value) || 'Empty';
+  return edit?.action === 'reset' ? `Use inherited value (${text})` : text;
 }
 
 // Project the submitted edits separately from the user's selections so undoing

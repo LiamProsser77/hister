@@ -1000,6 +1000,13 @@ test('sensitive review includes effective Reset and Clear changes with hidden se
   await expect(anonymousSearch).toBeChecked();
   await page.getByRole('button', { name: 'Clear Instance token', exact: true }).click();
   await expect(anonymousSearch).toHaveCount(0);
+  const summary = page.getByRole('region', { name: 'Draft changes' });
+  await page.getByRole('button', { name: '3 unsaved changes' }).click();
+  await expect(summary.getByRole('listitem')).toHaveCount(3);
+  await expect(summary).toContainText('Use inherited value (Disabled)');
+  await expect(summary).toContainText('Empty value');
+  await expect(summary).not.toContainText('stored-token-reference');
+  expect(validations).toEqual([]);
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Review sensitive changes' });
   await expect(dialog).toContainText('Before: true');
@@ -1020,6 +1027,8 @@ test('sensitive review includes effective Reset and Clear changes with hidden se
     .locator('input[type="password"]')
     .fill('replacement-private-token');
   await expect(anonymousSearch).toBeChecked();
+  await expect(summary).toContainText('New value');
+  await expect(summary).not.toContainText('replacement-private-token');
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(dialog).toContainText('Replacement value (hidden)');
   await expect(dialog).not.toContainText('replacement-private-token');
@@ -1321,6 +1330,13 @@ test('ordinary App and Server controls retain invalid drafts and respect reset a
   });
   await page.goto('/settings');
   const replacement = page.getByRole('textbox', { name: 'Search engine URL', exact: true });
+  await replacement.fill('https://user:private-draft@search.example/');
+  const count = page.getByRole('button', { name: '1 unsaved change', exact: true });
+  await count.click();
+  const summary = page.getByRole('region', { name: 'Draft changes' });
+  await expect(summary).toContainText('URL with credentials (hidden)');
+  await expect(summary).not.toContainText('private-draft');
+  await count.click();
   await replacement.fill('https://search.example/');
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(
@@ -2688,6 +2704,44 @@ test('long descriptions and reference values fit within settings rows', async ({
   }
 });
 
+test('the save bar previews changes across categories and their service impact before saving', async ({
+  page,
+}) => {
+  const { validations, applications } = await accessSettingsAPI(page);
+  await page.goto('/settings');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Workshop');
+  const count = page.getByRole('button', { name: /\d+ unsaved changes?$/ });
+  const summary = page.getByRole('region', { name: 'Draft changes' });
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await count.press('Enter');
+  await expect(count).toHaveAttribute('aria-expanded', 'true');
+  await expect(summary.getByRole('definition')).toHaveText(['Hister', 'Workshop']);
+  await expect(summary).toContainText('Service will stay available');
+
+  await page.getByRole('tab', { name: 'Server', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Listen address', exact: true }).fill('localhost:5544');
+  await expect(count).toHaveText('2 unsaved changes');
+  await expect(summary.getByRole('definition')).toHaveText([
+    'Hister',
+    'Workshop',
+    '127.0.0.1:4433',
+    'localhost:5544',
+  ]);
+  await expect(summary).toContainText('Saving may briefly interrupt service');
+  await expect(page.getByRole('button', { name: 'Save and apply' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Undo Listen address' }).click();
+  await expect(summary.getByRole('listitem')).toHaveCount(1);
+  await expect(summary).toContainText('Service will stay available');
+  await summary.getByRole('link', { name: 'Title', exact: true }).press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
+  await count.press('Space');
+  await expect(summary).toBeHidden();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(count).toHaveCount(0);
+  expect(validations).toEqual([]);
+  expect(applications).toEqual([]);
+});
+
 test('the save bar counts edited fields and discards the draft from any tab without saving', async ({
   page,
   isMobile,
@@ -3566,6 +3620,13 @@ test('stale revisions retain the draft and require conflict resolution after ref
   state.values[0].value = 'Another administrator';
   state.revision = 'revision-2';
   await page.getByRole('button', { name: 'Refresh settings', exact: true }).click();
+  await page.getByRole('button', { name: '1 unsaved change', exact: true }).click();
+  const summary = page.getByRole('region', { name: 'Draft changes' });
+  await expect(summary.getByRole('definition')).toHaveText([
+    'Another administrator',
+    'Keep this draft',
+  ]);
+  await expect(summary).toContainText('The active setting changed');
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
     'Keep this draft',
   );
@@ -4611,6 +4672,10 @@ test('collection items switch between summaries and cancellable editors', async 
   await expect(cookie).toContainText('example.com');
   await cookie.getByRole('button', { name: 'Edit', exact: true }).click();
   await cookie.getByLabel('Name', { exact: true }).fill('changed');
+  const summary = page.getByRole('region', { name: 'Draft changes' });
+  await page.getByRole('button', { name: '1 unsaved change', exact: true }).click();
+  await expect(summary).toContainText('Unfinished item');
+  await expect(summary).not.toContainText('changed');
   await expect(crawlerBadge.getByText('1', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save and apply', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Add header', exact: true })).toBeDisabled();
@@ -4634,6 +4699,11 @@ test('collection items switch between summaries and cancellable editors', async 
   await expect(cookie).toContainText('Unsaved');
   await expect(cookie).not.toContainText('private-cookie-draft');
   await expect(cookie).not.toContainText('cookie-reference');
+  await page.getByRole('button', { name: '1 unsaved change', exact: true }).click();
+  await expect(summary).toContainText('example.com');
+  await expect(summary).toContainText('New value');
+  await expect(summary).not.toContainText('private-cookie-draft');
+  await expect(summary).not.toContainText('cookie-reference');
   expect(applied).toHaveLength(0);
   await cookie.getByRole('button', { name: 'Edit', exact: true }).click();
   await cookie.getByLabel('Value replacement', { exact: true }).fill('cancelled-value');

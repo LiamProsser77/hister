@@ -848,8 +848,10 @@ If the server rejects a preference, the reason appears beside it. Choose a diffe
 ### Instance settings
 
 To configure the instance, open **Instance settings**, edit fields in any category, then select **Save and apply**
-for the complete draft. **Discard changes** abandons unsaved edits. Validation errors appear beside
-fields and keep the draft available to correct.
+for the complete draft. Select the unsaved change count to compare current and proposed values
+across categories and see whether saving may interrupt service. Select a field name in the list
+to return to its control. **Discard changes** abandons unsaved edits. Validation errors appear
+beside fields and keep the draft available to correct.
 
 Use **Find a setting** to search names, descriptions, and configuration keys across all categories.
 Select a match to jump to its control. If a setting is hidden, the results link to the settings
