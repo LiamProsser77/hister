@@ -19,6 +19,7 @@ import (
 
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/files/extract"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor/sdk"
 	"github.com/asciimoo/nogon/server/sanitizer"
@@ -293,7 +294,7 @@ func (r *Registry) ExtractContext(ctx context.Context, d *document.Document) err
 			case sdk.ExtractorSuccess:
 			case sdk.ExtractorFallback:
 				if result.Err() != nil {
-					log.Warn().Err(result.Err()).Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Failed to enrich document")
+					log.Warn().Err(result.Err()).Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Failed to enrich document")
 				}
 			case sdk.ExtractorAbort:
 				return fmt.Errorf("extractor %s: %w: %w", e.Name(), ErrExtractorAbort, result.Err())
@@ -319,7 +320,7 @@ func (r *Registry) ExtractContext(ctx context.Context, d *document.Document) err
 				return fmt.Errorf("extractor %s: %w: %w", e.Name(), ErrExtractorAbort, result.Err())
 			case sdk.ExtractorFallback:
 				if result.Err() != nil {
-					log.Warn().Err(result.Err()).Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Failed to extract content")
+					log.Warn().Err(result.Err()).Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Failed to extract content")
 				}
 			default:
 				return fmt.Errorf("extractor %s: %w", e.Name(), ErrInvalidExtractorResult)
@@ -414,7 +415,7 @@ func (r *Registry) PreviewContext(ctx context.Context, d *document.Document, nam
 				return sdk.PreviewResponse{}, fmt.Errorf("extractor %s: %w: %w", e.Name(), ErrExtractorAbort, result.Err())
 			case sdk.ExtractorFallback:
 				if result.Err() != nil {
-					log.Warn().Err(result.Err()).Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Failed to preview content")
+					log.Warn().Err(result.Err()).Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Failed to preview content")
 				}
 			default:
 				return sdk.PreviewResponse{}, fmt.Errorf("extractor %s: %w", e.Name(), ErrInvalidExtractorResult)

@@ -72,6 +72,7 @@ type App struct {
 	LogLevel               string `yaml:"log_level" mapstructure:"log_level"`
 	LogFile                string `yaml:"log_file" mapstructure:"log_file"`
 	LogFormat              string `yaml:"log_format" mapstructure:"log_format"`
+	LogFullURLs            bool   `yaml:"log_full_urls" mapstructure:"log_full_urls"`
 	DebugSQL               bool   `yaml:"debug_sql" mapstructure:"debug_sql"`
 	OpenResultsOnNewTab    bool   `yaml:"open_results_on_new_tab" mapstructure:"open_results_on_new_tab"`
 	ShowSuggestions        bool   `yaml:"show_suggestions" mapstructure:"show_suggestions"`

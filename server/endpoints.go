@@ -26,6 +26,7 @@ import (
 
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/files"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor"
 	"github.com/asciimoo/nogon/server/extractor/sdk"
@@ -796,7 +797,7 @@ func serveVersions(c *webContext) {
 	}
 	versions, err := model.GetDocumentVersions(u, doc.UserID)
 	if err != nil {
-		log.Error().Err(err).Str("url", u).Msg("failed to get document versions")
+		log.Error().Err(err).Str("url", logging.URL(u)).Msg("failed to get document versions")
 		serve500(c)
 		return
 	}
@@ -840,11 +841,11 @@ func serveAdd(c *webContext) {
 			return
 		}
 		if errors.Is(err, document.ErrSensitiveContent) {
-			log.Warn().Str("URL", d.URL).Msg("rejected document: sensitive content")
+			log.Warn().Str("URL", logging.URL(d.URL)).Msg("rejected document: sensitive content")
 			http.Error(c.Response, document.ErrSensitiveContent.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		log.Error().Err(err).Str("URL", d.URL).Msg("failed to create index")
+		log.Error().Err(err).Str("URL", logging.URL(d.URL)).Msg("failed to create index")
 		serve500(c)
 		return
 	}
@@ -854,7 +855,7 @@ func serveAdd(c *webContext) {
 			htmlDiff, textDiff := computeDocumentDiff(existingDoc, newDoc)
 			if htmlDiff != "" || textDiff != "" {
 				if err := model.SaveDocumentVersion(newDoc.URL, newDoc.UserID, htmlDiff, textDiff); err != nil {
-					log.Warn().Err(err).Str("url", newDoc.URL).Msg("failed to save document version")
+					log.Warn().Err(err).Str("url", logging.URL(newDoc.URL)).Msg("failed to save document version")
 				}
 			}
 		}
@@ -905,11 +906,11 @@ func serveAddPDF(c *webContext) {
 			return
 		}
 		if errors.Is(err, document.ErrSensitiveContent) {
-			log.Warn().Str("URL", d.URL).Msg("rejected pdf document: sensitive content")
+			log.Warn().Str("URL", logging.URL(d.URL)).Msg("rejected pdf document: sensitive content")
 			http.Error(c.Response, document.ErrSensitiveContent.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		log.Error().Err(err).Str("URL", d.URL).Msg("failed to index pdf")
+		log.Error().Err(err).Str("URL", logging.URL(d.URL)).Msg("failed to index pdf")
 		serve500(c)
 		return
 	}
@@ -937,7 +938,7 @@ func serveUpdateLabel(c *webContext) {
 	}
 	doc.Label = req.Label
 	if err := c.Indexer.Save(doc); err != nil {
-		log.Error().Err(err).Str("url", req.URL).Msg("failed to save label")
+		log.Error().Err(err).Str("url", logging.URL(req.URL)).Msg("failed to save label")
 		serve500(c)
 		return
 	}
@@ -988,7 +989,7 @@ func serveUpdateDocuments(c *webContext) {
 	if !req.DryRun {
 		for _, change := range result.OwnershipChanges {
 			if err := model.MoveDocumentVersions(change.URL, change.FromUserID, change.ToUserID); err != nil {
-				log.Warn().Err(err).Str("url", change.URL).Msg("failed to move document versions to the new owner")
+				log.Warn().Err(err).Str("url", logging.URL(change.URL)).Msg("failed to move document versions to the new owner")
 			}
 		}
 	}
@@ -1608,7 +1609,7 @@ func servePreview(c *webContext) {
 				http.Error(c.Response, err.Error(), http.StatusBadRequest)
 				return
 			}
-			log.Warn().Err(err).Str("url", u).Msg("failed to generate preview")
+			log.Warn().Err(err).Str("url", logging.URL(u)).Msg("failed to generate preview")
 			serve500(c)
 			return
 		}
@@ -2433,10 +2434,10 @@ func serveBatch(c *webContext) {
 				if errors.Is(err, indexer.ErrInvalidLanguage) {
 					results[i] = batchOpResult{Status: http.StatusBadRequest, Error: err.Error()}
 				} else if errors.Is(err, document.ErrSensitiveContent) {
-					log.Warn().Str("URL", op.URL).Msg("rejected document: sensitive content")
+					log.Warn().Str("URL", logging.URL(op.URL)).Msg("rejected document: sensitive content")
 					results[i] = batchOpResult{Status: http.StatusUnprocessableEntity, Error: document.ErrSensitiveContent.Error()}
 				} else {
-					log.Error().Err(err).Str("URL", op.URL).Msg("batch add error")
+					log.Error().Err(err).Str("URL", logging.URL(op.URL)).Msg("batch add error")
 					results[i] = batchOpResult{Status: http.StatusInternalServerError, Error: "internal error"}
 				}
 			} else {
@@ -2450,7 +2451,7 @@ func serveBatch(c *webContext) {
 			id := document.GetDocID(uid, op.URL)
 			if d := c.Indexer.GetByDocID(id); d != nil {
 				if err := model.DeleteHistoryURL(d.UserID, d.URL); err != nil {
-					log.Warn().Err(err).Str("url", d.URL).Msg("failed to delete history for batch deleted document")
+					log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("failed to delete history for batch deleted document")
 				}
 			}
 			batch.Delete(id)
