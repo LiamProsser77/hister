@@ -830,12 +830,14 @@ Each control shows its **Instance default**. Changing a preference saves a perso
 
 #### Copy or transfer preferences
 
-To bring browser choices into your account, sign in and open **My preferences → Copy preferences from this browser**. The button appears when this browser has a choice you can add or change. Select any account choices you want to replace and choose **Apply selected preferences**. The browser keeps its original choices. Older versions could automatically save semantic search settings, the History filter and preview panel states. Choices that may have been saved this way start unchecked.
+Open **Transfer preferences** at the bottom of **My preferences** to copy, export, or import choices.
+
+When you sign in and this browser has choices you can copy to your account, a **Copy preferences from this browser** shortcut appears at the top of the page. Follow it to the copy button, then review the choices. Select any account choices you want to replace and choose **Apply selected preferences**. The browser keeps its original choices. Older versions could automatically save semantic search settings, the History filter and preview panel states. Choices that may have been saved this way start unchecked.
 
 Use a file to take your choices to another browser, account, or Nogon installation.
 
-1. Open **My preferences → Export preferences** to download `nogon-preferences.json`. The file contains only your explicit choices. Account export becomes available when pending edits are saved. If **Older browser choices for export** appears, select any you want to include before downloading.
-2. Open **My preferences → Import preferences** at the destination and choose the file. Check the destination shown in the preview. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Omitted settings keep their current behavior.
+1. Choose **Export preferences** to download `nogon-preferences.json`. The file contains only your explicit choices. Account export becomes available when pending edits are saved. If **Older browser choices for export** appears, select any you want to include before downloading.
+2. At the destination, open **Transfer preferences**, choose **Import preferences**, and select the file. Check the destination shown in the preview. New choices start selected. Select any existing choices you want to replace, then choose **Apply selected preferences**. Omitted settings keep their current behavior.
 
 If the file lists a setting twice, Nogon names it before opening the preview. Keep the entry you want and import the file again.
 

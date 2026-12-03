@@ -894,13 +894,21 @@ test('copying browser preferences previews selected changes and saves one accoun
   };
   await page.goto('/preferences');
   const copy = page.getByRole('button', { name: 'Copy preferences from this browser' });
+  const shortcut = page.getByRole('link', { name: 'Copy preferences from this browser' });
   await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
   await expect(copy).toHaveCount(0);
+  await expect(shortcut).toHaveCount(0);
   await page.evaluate((values) => {
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
   }, legacy);
   await page.reload();
-  await copy.click({ timeout: 5000 });
+  await expect(shortcut).toBeInViewport();
+  await expect(copy).not.toBeInViewport();
+  await shortcut.focus();
+  await shortcut.press('Enter');
+  await expect(copy).toBeFocused();
+  await expect(copy).toBeInViewport();
+  await copy.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Copy preferences from this browser' });
   const choice = (name: string) => dialog.getByRole('checkbox', { name, exact: true });
   await expect(dialog).toContainText('alice');
@@ -1560,10 +1568,11 @@ test('search help takes a visitor to their preference transfers before searching
   await contents.getByRole('link', { name: 'Personal preferences' }).click();
   await expect(page).toHaveURL(/\/help#preferences$/);
   const section = page.getByRole('region', { name: 'Personal preferences' });
-  await section.getByRole('link', { name: 'My preferences', exact: true }).click();
-  await expect(page).toHaveURL('/preferences');
-  await expect(page.getByRole('button', { name: 'Export preferences' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Import preferences' })).toBeEnabled();
+  await section.getByRole('link', { name: 'Transfer preferences' }).click();
+  await expect(page.getByRole('heading', { name: 'Transfer preferences' })).toBeInViewport();
+  const transfers = page.getByRole('region', { name: 'Transfer preferences' });
+  await expect(transfers.getByRole('button', { name: 'Export preferences' })).toBeEnabled();
+  await expect(transfers.getByRole('button', { name: 'Import preferences' })).toBeEnabled();
 });
 
 test('visitors can edit their preferences before searching', async ({ page }) => {
@@ -1591,6 +1600,18 @@ test('visitors can edit their preferences before searching', async ({ page }) =>
   await expect(page).toHaveURL('/preferences');
   await expect(page.getByRole('heading', { name: 'My preferences', exact: true })).toBeVisible();
   await expect(page.getByText('Saved in this browser', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
+    'Appearance',
+    'Search',
+    'Previews',
+    'History and actions',
+    'Transfer preferences',
+  ]);
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Export preferences' })).not.toBeInViewport();
+  await expect(page.getByRole('link', { name: 'Copy preferences from this browser' })).toHaveCount(
+    0,
+  );
   const search = page.getByRole('region', { name: 'Search', exact: true });
   const control = search.getByRole('checkbox', { name: 'Show suggestions', exact: true });
   await expect(control).toBeChecked();

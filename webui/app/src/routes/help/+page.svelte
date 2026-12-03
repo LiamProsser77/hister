@@ -301,12 +301,15 @@
       </p>
       <p class="section-intro">
         Visitors and people using a shared token save choices in this browser. A personal account
-        saves edits across browsers. To bring existing browser choices into a signed in account,
-        choose <strong>Copy preferences from this browser</strong> in My preferences and review what
-        to copy. To move choices to another browser or installation, choose
-        <strong>Export preferences</strong> in My preferences. Open My preferences at the
-        destination, choose <strong>Import preferences</strong>, and select any existing choices you
-        want to replace.
+        saves edits across browsers. Open
+        <a class="text-link" href={`${resolve('/preferences')}#transfer-preferences`}>
+          Transfer preferences
+        </a>
+        at the bottom of My preferences to move choices. To bring browser choices into your account, choose
+        <strong>Copy preferences from this browser</strong>
+        and review what to copy. To use a file, choose <strong>Export preferences</strong>, then
+        <strong>Import preferences</strong>
+        at the destination and select any existing choices you want to replace.
       </p>
       <div class="mt-4">
         {@render docLink('configuration#my-preferences', 'Personal preferences guide')}

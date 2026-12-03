@@ -16,6 +16,7 @@
   import { publicConfig } from '#lib/stores.js';
 
   const preferences = getPreferences();
+  const canCopyBrowserChoices = $derived(preferences.browserCopyChoices.length > 0);
   const exportChoices = $derived(preferences.exportChoices);
   const olderChoices = $derived(exportChoices?.filter((choice) => choice.ambiguous) ?? []);
   let preview = $state.raw<PreferencePreview>();
@@ -92,20 +93,57 @@
         {/if}
       </div>
       {#if preferences.scope}
-        <p class="font-inter text-text-brand-secondary text-sm">
-          {#if preferences.scope === 'account'}
-            Saved to your account{$publicConfig?.username ? `, ${$publicConfig.username}` : ''}
-          {:else if preferences.scope === 'tab'}
-            Changes apply to this tab
-          {:else if preferences.temporary}
-            Some choices apply only to this tab
-          {:else}
-            Saved in this browser
+        <div
+          class="font-inter text-text-brand-secondary flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
+        >
+          <p>
+            {#if preferences.scope === 'account'}
+              Saved to your account{$publicConfig?.username ? `, ${$publicConfig.username}` : ''}
+            {:else if preferences.scope === 'tab'}
+              Changes apply to this tab
+            {:else if preferences.temporary}
+              Some choices apply only to this tab
+            {:else}
+              Saved in this browser
+            {/if}
+          </p>
+          {#if canCopyBrowserChoices}
+            <a
+              href="#copy-browser-preferences"
+              class="text-nogon-indigo underline underline-offset-2"
+            >
+              {copyLabel}
+            </a>
           {/if}
-        </p>
+        </div>
       {/if}
       <PreferenceStatus sessionOnly />
-      <form onsubmit={exportPreferences} class="space-y-2">
+    </header>
+    {#each preferenceGroups as group (group.key)}
+      <section
+        aria-labelledby={group.key}
+        class="border-brutal-border bg-card-surface border-[3px] shadow-[4px_4px_0_var(--brutal-shadow)]"
+      >
+        <h2
+          id={group.key}
+          class="font-outfit border-brutal-border bg-muted-surface border-b-2 px-5 py-3 text-xl font-bold"
+        >
+          {group.label}
+        </h2>
+        <div class="p-5"><PreferenceGroup group={group.key} /></div>
+      </section>
+    {/each}
+    <section
+      aria-labelledby="transfer-preferences"
+      class="border-brutal-border bg-card-surface border-[3px] shadow-[4px_4px_0_var(--brutal-shadow)]"
+    >
+      <h2
+        id="transfer-preferences"
+        class="font-outfit border-brutal-border bg-muted-surface border-b-2 px-5 py-3 text-xl font-bold"
+      >
+        Transfer preferences
+      </h2>
+      <form onsubmit={exportPreferences} class="space-y-2 p-5">
         <div class="flex flex-wrap gap-2">
           <Button type="submit" variant="outline" size="sm" disabled={!exportChoices}>
             Export preferences
@@ -126,8 +164,9 @@
             bind:this={fileInput}
             onchange={importFile}
           />
-          {#if preferences.browserCopyChoices.length}
+          {#if canCopyBrowserChoices}
             <Button
+              id="copy-browser-preferences"
               type="button"
               variant="outline"
               size="sm"
@@ -169,31 +208,17 @@
             {/each}
           </details>
         {/if}
+        {#if importMessage}
+          <p
+            role={importError ? 'alert' : 'status'}
+            class="text-sm"
+            class:text-nogon-rose={importError}
+          >
+            {importMessage}
+          </p>
+        {/if}
       </form>
-      {#if importMessage}
-        <p
-          role={importError ? 'alert' : 'status'}
-          class="text-sm"
-          class:text-nogon-rose={importError}
-        >
-          {importMessage}
-        </p>
-      {/if}
-    </header>
-    {#each preferenceGroups as group (group.key)}
-      <section
-        aria-labelledby={group.key}
-        class="border-brutal-border bg-card-surface border-[3px] shadow-[4px_4px_0_var(--brutal-shadow)]"
-      >
-        <h2
-          id={group.key}
-          class="font-outfit border-brutal-border bg-muted-surface border-b-2 px-5 py-3 text-xl font-bold"
-        >
-          {group.label}
-        </h2>
-        <div class="p-5"><PreferenceGroup group={group.key} /></div>
-      </section>
-    {/each}
+    </section>
   </div>
 </div>
 {#if preview}
