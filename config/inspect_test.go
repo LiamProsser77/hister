@@ -115,6 +115,22 @@ func TestFieldCatalogPreservesEditorContract(t *testing.T) {
 	if !slices.Equal(fields["app.color_scheme"].Schema.Choices, []string{"automatic", "light", "dark"}) || !slices.Equal(fields["app.log_format"].Schema.Choices, []string{"text", "json"}) {
 		t.Fatal("lost concrete select choices")
 	}
+	for path, label := range map[string]string{
+		"app.color_scheme":                     "Default theme",
+		"app.show_suggestions":                 "Show suggestions by default",
+		"app.open_results_on_new_tab":          "Open results in a new tab by default",
+		"semantic_search.similarity_threshold": "Default similarity threshold",
+		"semantic_search.semantic_weight":      "Default semantic weight",
+	} {
+		if got := fields[path].Label; got != label {
+			t.Errorf("%s label = %q, want %q", path, got, label)
+		}
+	}
+	if got := fields["app.color_scheme"].Schema.ChoiceLabels; !maps.Equal(got, map[string]string{
+		"automatic": "Use device theme", "light": "Light", "dark": "Dark",
+	}) {
+		t.Errorf("unexpected theme options: %v", got)
+	}
 	if toggle := fields["app.show_suggestions"]; toggle.Default != false || toggle.Schema.Control != "switch" {
 		t.Fatal("lost an explicit false default or boolean control")
 	}

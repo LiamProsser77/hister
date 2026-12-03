@@ -114,12 +114,13 @@ async function settingsAPI(page: Page, config: Record<string, unknown> = {}) {
       path: 'app.color_scheme',
       applies_without_reload: true,
       group: 'Appearance',
-      label: 'Color scheme',
+      label: 'Default theme',
       schema: {
         ...scalar,
         type: 'string',
         control: 'select',
         choices: ['automatic', 'light', 'dark'],
+        choice_labels: { automatic: 'Use device theme', light: 'Light', dark: 'Dark' },
       } satisfies SettingSchema,
       default: 'automatic',
     },
@@ -127,7 +128,7 @@ async function settingsAPI(page: Page, config: Record<string, unknown> = {}) {
       path: 'app.show_suggestions',
       applies_without_reload: true,
       group: 'Search behavior',
-      label: 'Show suggestions',
+      label: 'Show suggestions by default',
       schema: { ...scalar, type: 'boolean', control: 'switch' } satisfies SettingSchema,
       default: false,
     },
@@ -1863,7 +1864,7 @@ async function extractionSettingsAPI(page: Page) {
     },
     {
       path: 'semantic_search.semantic_weight',
-      label: 'Semantic weight',
+      label: 'Default semantic weight',
       schema: { ...ordinary, type: 'number', control: 'number', min: 0, max: 1 },
       value: 0.4,
     },
@@ -2114,7 +2115,7 @@ test('extractor and semantic controls share one draft with secrets and reindex g
   ).toBeVisible();
   await page.getByRole('textbox', { name: 'Embedding model', exact: true }).fill('small-model');
   await page.getByRole('spinbutton', { name: 'Embedding dimensions', exact: true }).fill('128');
-  await page.getByRole('spinbutton', { name: 'Semantic weight', exact: true }).fill('0.65');
+  await page.getByRole('spinbutton', { name: 'Default semantic weight', exact: true }).fill('0.65');
   await page
     .getByRole('combobox', { name: 'Embedding API key action', exact: true })
     .selectOption('replace');
@@ -2238,7 +2239,9 @@ test('category badges count unsaved fields and clear after restoring, discarding
   await page.getByRole('button', { name: 'Undo Snippet length', exact: true }).click();
   await expect(app).toHaveText('App');
   await expect(appBadge).toHaveCount(0);
-  await page.getByRole('button', { name: 'Reset Show suggestions', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Reset Show suggestions by default', exact: true })
+    .click();
   await expect(appBadge.getByText('1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(app).toHaveText('App');
@@ -2302,6 +2305,13 @@ test('find a setting searches across categories and focuses the result without c
   const search = page.getByRole('searchbox', { name: 'Find a setting' });
   await expect(search).toBeVisible();
   const results = page.getByRole('list', { name: 'Matching settings' });
+  for (const term of ['theme', 'color scheme', 'app.color_scheme']) {
+    await search.fill(term);
+    await expect(results.getByRole('link', { name: /Default theme/ })).toHaveAttribute(
+      'href',
+      /#setting-app\.color_scheme-row$/,
+    );
+  }
   await search.fill('My unsaved title');
   await expect(page.getByText('No matching settings.', { exact: true })).toBeVisible();
   await search.fill('  DESTINATION  ');
@@ -2458,8 +2468,8 @@ test('authorized navigation edits typed App fields and saves one draft across ta
   await expect(page.getByRole('heading', { name: 'Instance settings', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('My archive');
   await page.getByRole('spinbutton', { name: 'Snippet length', exact: true }).fill('420');
-  await page.getByRole('combobox', { name: 'Color scheme', exact: true }).selectOption('dark');
-  await page.getByRole('switch', { name: 'Show suggestions', exact: true }).uncheck();
+  await page.getByRole('combobox', { name: 'Default theme', exact: true }).selectOption('dark');
+  await page.getByRole('switch', { name: 'Show suggestions by default', exact: true }).uncheck();
   await page.getByRole('tab', { name: 'Server', exact: true }).click();
   await page.getByRole('tab', { name: 'App', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('My archive');
@@ -2502,9 +2512,9 @@ test('settings rows align controls on desktop and stack them on mobile', async (
   const fields = [
     ['Title', 'textbox'],
     ['Subtitle', 'textbox'],
-    ['Color scheme', 'combobox'],
+    ['Default theme', 'combobox'],
     ['Snippet length', 'spinbutton'],
-    ['Show suggestions', 'switch'],
+    ['Show suggestions by default', 'switch'],
     ['Show history', 'switch'],
   ] as const;
   const boxes = [];
@@ -2633,8 +2643,8 @@ test('fixed settings show readable values without editing controls and keep secr
     ['Title', 'Hister'],
     ['Subtitle', 'Empty'],
     ['Snippet length', '0 characters'],
-    ['Color scheme', 'automatic'],
-    ['Show suggestions', 'Disabled'],
+    ['Default theme', 'Use device theme'],
+    ['Show suggestions by default', 'Disabled'],
     ['Access token', 'Value stored (hidden)'],
     ['Optional token', 'No stored value'],
   ]) {
@@ -2711,11 +2721,13 @@ test('the save bar counts edited fields and discards the draft from any tab with
   await expect(discard).toBeInViewport();
   await expect(save).toBeInViewport();
   await snippet.fill('420');
-  await page.getByRole('button', { name: 'Reset Show suggestions', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Reset Show suggestions by default', exact: true })
+    .click();
   await expect(page.getByText('3 unsaved changes', { exact: true })).toBeVisible();
   await expect(
     page
-      .getByRole('region', { name: 'Show suggestions', exact: true })
+      .getByRole('region', { name: 'Show suggestions by default', exact: true })
       .getByText('Unsaved', { exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Undo Title', exact: true }).click();
@@ -2738,7 +2750,9 @@ test('the save bar counts edited fields and discards the draft from any tab with
   await page.getByRole('tab', { name: 'App', exact: true }).click();
   await expect(title).toHaveValue('Hister');
   await expect(snippet).toHaveValue('300');
-  await expect(page.getByRole('switch', { name: 'Show suggestions', exact: true })).toBeChecked();
+  await expect(
+    page.getByRole('switch', { name: 'Show suggestions by default', exact: true }),
+  ).toBeChecked();
   await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(0);
   expect(requests).toEqual(['GET /api/settings']);
   page.on('dialog', (dialog) => dialog.dismiss());
@@ -2791,13 +2805,16 @@ test('restoring typed values leaves only unrelated edits and explicit resets in 
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Keep this draft');
   const subtitle = page.getByRole('textbox', { name: 'Subtitle', exact: true });
   const snippet = page.getByRole('spinbutton', { name: 'Snippet length', exact: true });
-  const color = page.getByRole('combobox', { name: 'Color scheme', exact: true });
-  const suggestions = page.getByRole('switch', { name: 'Show suggestions', exact: true });
+  const color = page.getByRole('combobox', { name: 'Default theme', exact: true });
+  const suggestions = page.getByRole('switch', {
+    name: 'Show suggestions by default',
+    exact: true,
+  });
   for (const [label, edit, restore] of [
     ['Subtitle', () => subtitle.fill('Temporary subtitle'), () => subtitle.fill('')],
     ['Snippet length', () => snippet.fill('420'), () => snippet.fill('0300')],
-    ['Color scheme', () => color.selectOption('dark'), () => color.selectOption('automatic')],
-    ['Show suggestions', () => suggestions.check(), () => suggestions.uncheck()],
+    ['Default theme', () => color.selectOption('dark'), () => color.selectOption('automatic')],
+    ['Show suggestions by default', () => suggestions.check(), () => suggestions.uncheck()],
   ] as const) {
     await test.step(`Restore ${label}`, async () => {
       await edit();
@@ -2808,7 +2825,9 @@ test('restoring typed values leaves only unrelated edits and explicit resets in 
     });
   }
   // A reset removes the stored selection even when its value already equals the default.
-  await page.getByRole('button', { name: 'Reset Show suggestions', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Reset Show suggestions by default', exact: true })
+    .click();
   await expect(page.getByText('2 unsaved changes', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Settings saved and applied.');
@@ -2861,7 +2880,7 @@ test('the draft cannot be discarded while saving and the count clears after succ
   const discard = page.getByRole('button', { name: 'Discard changes', exact: true });
   const status = page.getByRole('group', { name: 'Settings actions' }).getByRole('status');
   await title.fill('Saved draft');
-  const colorScheme = page.getByRole('combobox', { name: 'Color scheme', exact: true });
+  const colorScheme = page.getByRole('combobox', { name: 'Default theme', exact: true });
   await colorScheme.selectOption('dark');
   try {
     await save.click();
@@ -2937,10 +2956,10 @@ test('related settings are grouped while drafts and unrecognized fields remain a
     expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(groupBox.x + groupBox.width);
   }
   await expect(
-    appearance.getByRole('combobox', { name: 'Color scheme', exact: true }),
+    appearance.getByRole('combobox', { name: 'Default theme', exact: true }),
   ).toBeVisible();
   await expect(
-    search.getByRole('switch', { name: 'Show suggestions', exact: true }),
+    search.getByRole('switch', { name: 'Show suggestions by default', exact: true }),
   ).toBeAttached();
   await expect(other.getByRole('textbox', { name: 'Future option', exact: true })).toHaveValue(
     'Available',

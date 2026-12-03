@@ -855,6 +855,9 @@ Use **Find a setting** to search names, descriptions, and configuration keys acr
 Select a match to jump to its control. If a setting is hidden, the results link to the settings
 that enable it. Your unsaved edits stay in place.
 
+Search for `theme` or `color scheme` to find **Default theme**. People inherit this theme until
+they choose their own in **My preferences → Appearance**.
+
 Web configuration requires administrator access in multi user instances. Token protected instances
 require signing in; instances without authentication need no login. Public search access does not
 grant anonymous visitors access to Instance settings on an authenticated instance.
@@ -864,7 +867,7 @@ token or enable user accounts. You can change both in one save. With anonymous s
 visitors can search shared documents and open their previews and files. Without authentication,
 anyone who can reach the instance can also add or change documents.
 
-Searches continue when you save the title, subtitle, color scheme, web shortcuts, search engine
+Searches continue when you save the title, subtitle, default theme, web shortcuts, search engine
 URL, search redirects, suggestions, or how result links open. The same applies to extractor
 option visibility, version visibility, the upload size limit, and crawler defaults.
 If a draft also changes a setting that requires a reload, saving can briefly interrupt service.

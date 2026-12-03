@@ -509,11 +509,14 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 		{
 			Path:        "app.color_scheme",
 			Group:       groupAppearance,
-			Label:       "Color scheme",
-			Description: "Use the system preference or choose a light or dark appearance.",
+			Label:       "Default theme",
+			Description: "Choose the color scheme people see when they use the instance default in My preferences.",
 			Schema: SettingSchema{
 				Sensitivity: "none",
 				Choices:     []string{"automatic", "light", "dark"},
+				ChoiceLabels: map[string]string{
+					"automatic": "Use device theme", "light": "Light", "dark": "Dark",
+				},
 			},
 			AppliesWithoutReload: true,
 		},
@@ -554,7 +557,7 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 		{
 			Path:        "app.open_results_on_new_tab",
 			Group:       groupSearchBehavior,
-			Label:       "Open results in a new tab",
+			Label:       "Open results in a new tab by default",
 			Description: "Open search results in a separate browser tab.",
 			Schema: SettingSchema{
 				Sensitivity: "none",
@@ -564,7 +567,7 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 		{
 			Path:        "app.show_suggestions",
 			Group:       groupSearchBehavior,
-			Label:       "Show suggestions",
+			Label:       "Show suggestions by default",
 			Description: "Suggest terms while typing a search.",
 			Schema: SettingSchema{
 				Sensitivity: "none",
@@ -1100,7 +1103,7 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 		{
 			Path:          "semantic_search.similarity_threshold",
 			Group:         groupSearchBehavior,
-			Label:         "Similarity threshold",
+			Label:         "Default similarity threshold",
 			Description:   "Minimum similarity required for a semantic result.",
 			AvailableWhen: semanticSearchEnabled,
 			Schema: SettingSchema{
@@ -1126,7 +1129,7 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 		{
 			Path:          "semantic_search.semantic_weight",
 			Group:         groupSearchBehavior,
-			Label:         "Semantic weight",
+			Label:         "Default semantic weight",
 			Description:   "Weight of semantic scores when combining results, from zero to one.",
 			AvailableWhen: semanticSearchEnabled,
 			Schema: SettingSchema{
