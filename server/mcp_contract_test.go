@@ -273,6 +273,9 @@ func TestMCPSchemaContract(t *testing.T) {
 
 	for _, name := range names {
 		tool := mcpToolByName(t, res.Tools, name)
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || !tool.Annotations.IdempotentHint {
+			t.Fatalf("%s annotations = %+v, want read-only and idempotent", name, tool.Annotations)
+		}
 		input := mcpSchemaObject(t, tool.InputSchema)
 		if _, ok := input["additionalProperties"]; ok {
 			t.Fatalf("%s input schema restricts additional properties; update the contract", name)
