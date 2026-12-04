@@ -17,6 +17,12 @@ nogon
 
 This searches for "nogon" in the title, text content, URL, and domain of all indexed pages.
 
+## Pinned Searches
+
+Choose **Actions** → **Pin search** to keep a query with its filters and sort order. You can also use the pin button beside a recent search on the home page.
+
+Choose a query under **Pinned searches** to run it again, or use its unpin button to remove it. Pins are saved in this browser for the current Nogon instance and account.
+
 ## Quoted Phrases
 
 Use double quotes to search for exact phrases:

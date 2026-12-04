@@ -76,6 +76,7 @@ test('Search Actions keeps keyboard focus through preferences, resets and export
   for (const control of [
     page.getByRole('button', { name: 'Use default for Semantic weight' }),
     link,
+    page.getByRole('button', { name: 'Pin search', exact: true }),
     page.getByRole('button', { name: 'JSON', exact: true }),
     page.getByRole('button', { name: 'CSV', exact: true }),
     page.getByRole('button', { name: 'RSS', exact: true }),

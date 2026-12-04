@@ -1640,6 +1640,98 @@ test('preview details remain available with only header metadata or version hist
   }
 });
 
+test('a pinned search survives reload and reruns the query with its filters and sort', async ({
+  page,
+}) => {
+  const query = '"release notes" domain:example.org sort:date';
+  const requests: string[] = [];
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage((data) => {
+      requests.push(JSON.parse(String(data)).text);
+      socket.send(JSON.stringify({ documents: [], total: 0 }));
+    });
+  });
+  await page.goto('/?q=' + encodeURIComponent(query));
+  const actions = page.getByRole('button', { name: 'Actions', exact: true });
+  await actions.click();
+  const pin = page.getByRole('button', { name: 'Pin search', exact: true });
+  await expect(pin).toBeVisible();
+  await pin.click();
+  await expect(page.getByText('Search pinned to your home page.', { exact: true })).toBeVisible();
+  await page.goto('/');
+  await page.reload();
+  const pinned = page.getByRole('region', { name: 'Pinned searches' });
+  const savedQuery = pinned.getByRole('button', { name: query, exact: true });
+  await expect(savedQuery).toBeVisible();
+  requests.length = 0;
+  await savedQuery.press('Enter');
+  await expect(page.getByRole('searchbox')).toHaveValue(query);
+  await expect.poll(() => requests).toContain(query);
+  await actions.click();
+  await page.getByRole('button', { name: 'Unpin search', exact: true }).click();
+  await expect(page.getByText('Search unpinned.', { exact: true })).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Recent searches' })).toBeVisible();
+  await expect(pinned).toHaveCount(0);
+});
+
+test('pinning and unpinning a recent search from home updates other open tabs', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await mockAPI(other);
+  await Promise.all([page.goto('/'), other.goto('/')]);
+  const recent = (tab: Page) => tab.getByRole('region', { name: 'Recent searches' });
+  const pinned = (tab: Page) => tab.getByRole('region', { name: 'Pinned searches' });
+  const entry = { name: 'svelte', exact: true };
+  await expect(recent(other).getByRole('button', entry)).toBeVisible();
+  const pin = recent(page).getByRole('button', { name: 'Pin search: svelte', exact: true });
+  await expect(pin).toBeVisible();
+  const search = page.getByRole('searchbox');
+  await search.focus();
+  await search.press('Tab');
+  await expect(search).not.toBeFocused();
+  await pin.press('Enter');
+  for (const tab of [page, other]) {
+    await expect(pinned(tab).getByRole('button', entry)).toBeVisible();
+    await expect(recent(tab).getByRole('button', entry)).toHaveCount(0);
+    await expect(recent(tab).getByRole('button', { name: 'golang', exact: true })).toBeVisible();
+  }
+  await pinned(other)
+    .getByRole('button', { name: 'Unpin search: svelte', exact: true })
+    .press('Space');
+  for (const tab of [page, other]) {
+    await expect(recent(tab).getByRole('button', entry)).toBeVisible();
+    await expect(pinned(tab)).toHaveCount(0);
+  }
+});
+
+test('pinned searches stay with their account and instance in a shared browser', async ({
+  page,
+}) => {
+  const alice = { authMode: 'user', authenticated: true, userId: 7 };
+  const home = async (config: Record<string, unknown>) => {
+    await mockAPI(page, { config });
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Recent searches' })).toBeVisible();
+  };
+  const pinned = page.getByRole('region', { name: 'Pinned searches' });
+  await home(alice);
+  await page.getByRole('button', { name: 'Pin search: svelte', exact: true }).click();
+  await expect(pinned.getByRole('button', { name: 'svelte', exact: true })).toBeVisible();
+  for (const config of [
+    { ...alice, userId: 8 },
+    { authMode: 'user', authenticated: false, public: true },
+    { ...alice, basePath: '/another-instance' },
+  ]) {
+    await home(config);
+    await expect(pinned).toHaveCount(0);
+  }
+  await home(alice);
+  await expect(pinned.getByRole('button', { name: 'svelte', exact: true })).toBeVisible();
+});
+
 test('recent searches stay visible and can be rerun without hiding controls', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('deletedSearches', JSON.stringify(['svelte', 'golang']));

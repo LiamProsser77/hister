@@ -84,10 +84,12 @@
     ResultFavicon,
   } from '#lib/components/index.js';
   import { Kbd } from '@nogon/components/ui/kbd';
+  import { toast } from '@nogon/components/ui/sonner';
   import {
     Search,
     Star,
     Pin,
+    PinOff,
     Globe,
     Eye,
     Trash2,
@@ -251,6 +253,19 @@
   let deleteErrorTimer: any = null;
 
   let recentSearches: string[] = $state([]);
+  let pinnedSearches = $state.raw<string[]>([]);
+  const pinPrefix = $derived.by(() => {
+    const config = $publicConfig;
+    if (!config) return null;
+    const owner = config.authenticated ? (config.userId ?? 'instance') : 'guest';
+    return `nogon-pinned-search:${JSON.stringify([config.basePath || '/', owner])}:`;
+  });
+  const currentSearchPinned = $derived(pinnedSearches.includes(query.trim()));
+  const recentUnpinnedSearches = $derived(
+    [...new Set(recentSearches)]
+      .filter((search) => !pinnedSearches.includes(search.trim()))
+      .slice(0, 8),
+  );
   let rulesCount = $state(0);
   let aliasesCount = $state(0);
   let historyCount = $state(0);
@@ -1288,6 +1303,12 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (actionsOpen || e.defaultPrevented || isIMEKeyboardEvent(e)) return;
+    if (
+      !isSearching &&
+      (e.key === 'Tab' ||
+        ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLButtonElement))
+    )
+      return;
     if (deleteDialog?.handleKeydown(e)) return;
     const isInputFocus =
       document.activeElement instanceof HTMLInputElement ||
@@ -1314,6 +1335,50 @@
   function clickChip(q: string) {
     query = q;
     inputEl?.focus();
+  }
+
+  function loadPinnedSearches() {
+    const prefix = pinPrefix;
+    const searches: string[] = [];
+    if (prefix) {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(prefix)) searches.push(key.slice(prefix.length));
+      }
+    }
+    pinnedSearches = searches.sort((a, b) => a.localeCompare(b));
+  }
+
+  $effect(loadPinnedSearches);
+
+  function syncPinnedSearches(event: StorageEvent) {
+    if (
+      event.storageArea === localStorage &&
+      pinPrefix &&
+      (event.key === null || event.key.startsWith(pinPrefix))
+    ) {
+      loadPinnedSearches();
+    }
+  }
+
+  function setSearchPinned(text: string, pinned: boolean) {
+    const search = text.trim();
+    if (!pinPrefix || !search) return;
+    // Each query has its own key so concurrent edits in other tabs cannot drop a pin.
+    const key = pinPrefix + search;
+    try {
+      if (pinned) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    } catch {
+      toast.error('Could not update pinned searches in this browser.');
+      return;
+    }
+    loadPinnedSearches();
+    if (pinned && !(localStorage instanceof Storage)) {
+      toast.info('Search pinned for this tab only.');
+    } else if (isSearching) {
+      toast.success(pinned ? 'Search pinned to your home page.' : 'Search unpinned.');
+    }
   }
 
   async function loadQueryAliases() {
@@ -1591,7 +1656,11 @@
   <title>{query ? `${query} - ${config.title} search` : config.title}</title>
 </svelte:head>
 
-<svelte:window onkeydown={handleKeydown} onpopstate={handlePopState} />
+<svelte:window
+  onkeydown={handleKeydown}
+  onpopstate={handlePopState}
+  onstorage={syncPinnedSearches}
+/>
 
 <Dialog.Root bind:open={$showHelp}>
   <Dialog.Content
@@ -2196,6 +2265,24 @@
                           My preferences
                         </a>
                         <Separator class="bg-border-brand-muted" />
+                        {#if pinPrefix && query.trim()}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="font-inter text-text-brand-secondary hover:text-nogon-indigo w-full justify-start text-sm"
+                            onclick={() => {
+                              setSearchPinned(query, !currentSearchPinned);
+                              actionsOpen = false;
+                            }}
+                          >
+                            {#if currentSearchPinned}
+                              <PinOff class="size-4" /> Unpin search
+                            {:else}
+                              <Pin class="size-4" /> Pin search
+                            {/if}
+                          </Button>
+                          <Separator class="bg-border-brand-muted" />
+                        {/if}
                         {#if hasResults && previewState.isDesktop && !previewState.panelOpen && previewState.available}
                           <Button
                             variant="ghost"
@@ -2688,37 +2775,54 @@
       {/each}
     </div>
 
-    {#if recentSearches.length > 0}
-      <section
-        class="home-recents flex w-full max-w-[900px] shrink-0 flex-col gap-2"
-        aria-labelledby="recent-searches-title"
-      >
-        <h2
-          id="recent-searches-title"
-          class="font-inter text-text-brand-secondary flex items-center gap-2 text-sm font-semibold"
+    {#snippet homeSearches(searches: string[], pinned: boolean)}
+      {#if searches.length > 0}
+        {@const title = pinned ? 'Pinned searches' : 'Recent searches'}
+        {@const titleId = pinned ? 'pinned-searches-title' : 'recent-searches-title'}
+        {@const Icon = pinned ? Pin : History}
+        {@const PinAction = pinned ? PinOff : Pin}
+        <section
+          class="home-recents flex w-full max-w-[900px] shrink-0 flex-col gap-2"
+          aria-labelledby={titleId}
         >
-          <History class="text-nogon-indigo size-4" />
-          Recent searches
-        </h2>
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          {#each recentSearches.slice(0, 8) as search, i}
-            {@const chip = chipColors[i % chipColors.length]}
-            <div
-              class="flex max-w-full min-w-0 items-stretch border-[2px] shadow-[2px_2px_0_var(--brutal-shadow)] {chip.border} {chip.bg}"
-            >
-              <button
-                type="button"
-                class="font-inter max-w-80 min-w-0 cursor-pointer truncate px-3 py-1.5 text-left text-sm font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/5 {chip.text}"
-                title={search}
-                onclick={() => clickChip(search)}
+          <h2
+            id={titleId}
+            class="font-inter text-text-brand-secondary flex items-center gap-2 text-sm font-semibold"
+          >
+            <Icon class="text-nogon-indigo size-4" />
+            {title}
+          </h2>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            {#each searches as search, i (search)}
+              {@const chip = chipColors[i % chipColors.length]}
+              <div
+                class="flex max-w-full min-w-0 items-stretch border-[2px] shadow-[2px_2px_0_var(--brutal-shadow)] {chip.border} {chip.bg}"
               >
-                {search}
-              </button>
-            </div>
-          {/each}
-        </div>
-      </section>
-    {/if}
+                <button
+                  type="button"
+                  class="font-inter max-w-80 min-w-0 cursor-pointer truncate px-3 py-1.5 text-left text-sm font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/5 {chip.text}"
+                  title={search}
+                  onclick={() => clickChip(search)}
+                >
+                  {search}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`${pinned ? 'Unpin' : 'Pin'} search: ${search}`}
+                  title={pinned ? 'Unpin search' : 'Pin search'}
+                  class="flex w-8 shrink-0 cursor-pointer items-center justify-center border-l border-current/30 hover:bg-black/5 dark:hover:bg-white/5 {chip.text}"
+                  onclick={() => setSearchPinned(search, !pinned)}
+                >
+                  <PinAction class="size-3.5" />
+                </button>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+    {/snippet}
+    {@render homeSearches(pinnedSearches, true)}
+    {@render homeSearches(recentUnpinnedSearches, false)}
 
     {#if statsLoaded && statsAvailable && historyCount === 0 && config.canWrite}
       <section
