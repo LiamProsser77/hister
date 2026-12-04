@@ -27,6 +27,38 @@ async function fetchFavicon(url: string): Promise<string> {
 
 const unauthorizedStatuses = new Set([401, 403]);
 
+export type Profile =
+  { status: 'connected'; userID: number } | { status: 'rejected' | 'unreachable' | 'unavailable' };
+
+async function readProfile(response: Response): Promise<Profile> {
+  if (unauthorizedStatuses.has(response.status)) return { status: 'rejected' };
+  if (response.status !== 200) return { status: 'unavailable' };
+  const body = await response.text();
+  // Servers without user handling return an empty successful response.
+  if (!body) return { status: 'connected', userID: 0 };
+  try {
+    const userID = JSON.parse(body)?.user_id;
+    if (Number.isSafeInteger(userID) && userID >= 0) return { status: 'connected', userID };
+  } catch {}
+  return { status: 'unavailable' };
+}
+
+export async function fetchProfile(
+  baseURL: string,
+  customHeaders: { name: string; value: string }[],
+  accessToken: string,
+): Promise<Profile> {
+  try {
+    const response = await fetchAPI(baseURL.replace(/\/$/, '') + '/api/profile', {
+      customHeaders,
+      accessToken,
+    });
+    return await readProfile(response);
+  } catch {
+    return { status: 'unreachable' };
+  }
+}
+
 type StoredAuth = {
   cookieHeader: string;
   accessToken: string;
@@ -34,12 +66,15 @@ type StoredAuth = {
 
 async function getStoredAuth(): Promise<StoredAuth> {
   return new Promise((resolve) => {
-    chrome.storage.local.get(['histerCookies', 'histerToken'], (data) => {
-      resolve({
-        cookieHeader: data['histerCookies'] || '',
-        accessToken: data['histerToken'] || '',
-      });
-    });
+    chrome.storage.local.get<{ histerCookies?: string; histerToken?: string }>(
+      ['histerCookies', 'histerToken'],
+      (data) => {
+        resolve({
+          cookieHeader: data['histerCookies'] || '',
+          accessToken: data['histerToken'] || '',
+        });
+      },
+    );
   });
 }
 
@@ -113,14 +148,18 @@ async function fetchWithCookies(
   });
 }
 
+type SubmissionOptions = {
+  customHeaders?: { name: string; value: string }[];
+  accessToken?: string;
+  publicUserID?: number;
+};
+
 async function fetchAPI(
   url: string,
-  options: {
+  options: SubmissionOptions & {
     method?: string;
     body?: unknown;
     formData?: Record<string, string>;
-    customHeaders?: { name: string; value: string }[];
-    accessToken?: string;
   } = {},
 ): Promise<Response> {
   const storedAuth = await getStoredAuth();
@@ -155,7 +194,30 @@ async function fetchAPI(
   }
 
   const method = options.method ?? (fetchBody !== undefined ? 'POST' : 'GET');
-  const response = await fetchWithCookies(url, method, headers, fetchBody, cookieHeader);
+  async function send(cookies: string): Promise<Response> {
+    let requestHeaders = headers;
+    if (options.publicUserID !== undefined) {
+      const response = await fetchWithCookies(
+        new URL('profile', url).href,
+        'GET',
+        headers,
+        undefined,
+        cookies,
+      );
+      if (unauthorizedStatuses.has(response.status)) return response;
+      const profile = await readProfile(response);
+      if (profile.status !== 'connected')
+        throw new Error('Could not verify the account for public submission.');
+      if (!profile.userID || profile.userID !== options.publicUserID) {
+        throw new Error(
+          'Confirm public submissions for the current account in extension settings.',
+        );
+      }
+      requestHeaders = { ...headers, 'X-Nogon-Public': '1', 'X-Hister-Public': '1' };
+    }
+    return fetchWithCookies(url, method, requestHeaders, fetchBody, cookies);
+  }
+  const response = await send(cookieHeader);
   if (!unauthorizedStatuses.has(response.status)) {
     return response;
   }
@@ -164,19 +226,23 @@ async function fetchAPI(
   if (refreshedCookieHeader === null) {
     return response;
   }
-  return fetchWithCookies(url, method, headers, fetchBody, refreshedCookieHeader);
+  return send(refreshedCookieHeader);
 }
 
-async function sendPageData(url, doc, customHeaders = []) {
+async function sendPageData(url: string, doc: Record<string, unknown>, options: SubmissionOptions) {
   try {
-    doc['favicon'] = await fetchFavicon(doc.faviconURL);
+    doc['favicon'] = await fetchFavicon(String(doc.faviconURL ?? ''));
   } catch (e) {
     doc['favicon'] = '';
   }
-  return sendResult(url, doc, customHeaders);
+  return fetchAPI(url, { ...options, body: doc });
 }
 
-async function sendResult(url, res, customHeaders = []) {
+async function sendResult(
+  url: string,
+  res: unknown,
+  customHeaders: SubmissionOptions['customHeaders'] = [],
+) {
   return fetchAPI(url, { body: res, customHeaders });
 }
 
@@ -184,9 +250,9 @@ async function sendPDFData(
   url: string,
   doc: Record<string, unknown>,
   pdfBase64: string,
-  customHeaders: { name: string; value: string }[] = [],
+  options: SubmissionOptions,
 ): Promise<Response> {
-  return fetchAPI(url, { body: { document: doc, pdf: pdfBase64 }, customHeaders });
+  return fetchAPI(url, { ...options, body: { document: doc, pdf: pdfBase64 } });
 }
 
 export { fetchAPI, sendPageData, sendResult, sendPDFData, syncServerCookies };

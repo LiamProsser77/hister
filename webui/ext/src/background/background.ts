@@ -335,14 +335,13 @@ function getCustomHeaders(data): CustomHeader[] {
   return customHeaders;
 }
 
-function getDocumentSubmissionHeaders(data): CustomHeader[] {
-  const customHeaders = getCustomHeaders(data);
-  if (data['submitPublicDocuments'] === true) {
-    customHeaders.push({ name: 'X-Nogon-Public', value: '1' });
-    // Keep submissions public when connected to an older server.
-    customHeaders.push({ name: 'X-Hister-Public', value: '1' });
-  }
-  return customHeaders;
+function documentSubmissionOptions(data: Record<string, unknown>) {
+  return {
+    customHeaders: getCustomHeaders(data),
+    accessToken: typeof data.histerToken === 'string' ? data.histerToken : '',
+    publicUserID:
+      data.submitPublicDocuments === true ? Number(data.histerProfileUserID || 0) : undefined,
+  };
 }
 
 async function saveSkipRule(
@@ -572,6 +571,7 @@ async function indexPDFTab(
     'histerLabel',
     'showIndexedBadge',
     'submitPublicDocuments',
+    'histerProfileUserID',
   ]);
 
   if (data['indexingEnabled'] === false && !ignoreSkipRules) return { status: 'disabled' };
@@ -581,9 +581,7 @@ async function indexPDFTab(
 
   const showIndexedBadge: boolean = data['showIndexedBadge'] === true;
 
-  const customHeaders = getDocumentSubmissionHeaders(data);
-
-  const rules = await getIndexingRules(serverURL, customHeaders);
+  const rules = await getIndexingRules(serverURL, getCustomHeaders(data));
   if (!ignoreSkipRules && isURLSkipped(tab.url!, rules)) {
     await setGreyIcon(tabId);
     return { status: 'ok', status_code: 406 };
@@ -616,7 +614,7 @@ async function indexPDFTab(
       doc['label'] = data['histerLabel'];
     }
 
-    const r = await sendPDFData(u + 'api/add_pdf', doc, pdfBase64, customHeaders);
+    const r = await sendPDFData(u + 'api/add_pdf', doc, pdfBase64, documentSubmissionOptions(data));
     if (r.status === 201) {
       setNormalIcon(tabId);
       if (showIndexedBadge) {
@@ -837,7 +835,7 @@ async function submitPageData(baseURL: string, request, sender, data): Promise<I
   if (labelData['histerLabel']) {
     pageData.label = labelData['histerLabel'];
   }
-  const r = await sendPageData(baseURL + 'api/add', pageData, getDocumentSubmissionHeaders(data));
+  const r = await sendPageData(baseURL + 'api/add', pageData, documentSubmissionOptions(data));
   applySubmissionStatus(r.status, sender, data['showIndexedBadge'] === true);
   return { status: 'ok', status_code: r.status };
 }
@@ -860,6 +858,7 @@ function cjsMsgHandler(request, sender, sendResponse) {
       'histerCustomHeaders',
       'showIndexedBadge',
       'submitPublicDocuments',
+      'histerProfileUserID',
     ])
     .then((data) => {
       let u = data['histerURL'] || '';

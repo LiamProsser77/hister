@@ -177,6 +177,13 @@ a personal access token authenticates independently.
 **Submit as public documents** makes newly indexed pages visible as public documents instead
 of storing them only under your user account.
 
+If the popup shows **Server unreachable**, choose **Retry** after the server is back online.
+You can still change connection settings or turn automatic indexing on or off. Page indexing,
+label, and skip rule controls return when the extension reconnects.
+The extension remembers your public submission choice during an outage and checks your account
+before sending each public page or PDF. If you switch accounts or servers, enable public
+submissions again to use them there.
+
 ## Troubleshooting
 
 **The extension icon shows a `!` badge**

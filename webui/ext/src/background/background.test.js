@@ -21,6 +21,8 @@ const script = bundle.output.find((entry) => entry.type === 'chunk').code;
 function browser({
   rules = {},
   submitPublicDocuments = false,
+  profile = () => Response.json({ user_id: 7 }),
+  pageStatus = 201,
   contentScript = true,
   indexingEnabled = true,
   sourceURL = 'https://example.com/visited?tracking=true',
@@ -51,6 +53,7 @@ function browser({
   const storage = {
     histerURL: 'https://nogon.example/',
     submitPublicDocuments,
+    histerProfileUserID: 7,
     showIndexedBadge: true,
     indexingEnabled,
   };
@@ -140,8 +143,10 @@ function browser({
             callback?.(data);
             return data;
           },
+          set: async (data) => Object.assign(storage, data),
         },
       },
+      cookies: { getAll: (_, callback) => callback([{ name: 'session', value: 'refreshed' }]) },
       action: {
         setBadgeText: action,
         setBadgeBackgroundColor: action,
@@ -169,14 +174,16 @@ function browser({
         await iconsReady;
         return new Response('icon');
       }
+      if (parsed.pathname === '/api/profile') return profile(new Headers(options.headers));
       if (parsed.pathname === '/api/rules') return Response.json(rules);
       if (parsed.pathname === '/api/add') {
         documents.push(JSON.parse(options.body));
         submissionHeaders.push(options.headers);
-        return new Response('', { status: 201 });
+        return new Response('', { status: pageStatus });
       }
       if (parsed.pathname === '/api/add_pdf') {
         pdfDocuments.push(JSON.parse(options.body).document);
+        submissionHeaders.push(options.headers);
         return new Response('', { status: 201 });
       }
       if (parsed.pathname === '/api/document') {
@@ -584,12 +591,60 @@ test('manual PDF detection works without session storage and tab close clears st
 
 test('public submissions send Nogon and legacy headers for both server versions', async () => {
   for (const submitPublicDocuments of [false, true]) {
-    const b = browser({ submitPublicDocuments });
+    let checks = 0;
+    const b = browser({
+      submitPublicDocuments,
+      profile: () => {
+        checks++;
+        return Response.json({ user_id: 7 });
+      },
+    });
     const response = await b.submit();
     assert.equal(response.status_code, 201);
     const headers = new Headers(b.submissionHeaders[0]);
     for (const name of ['X-Nogon-Public', 'X-Hister-Public']) {
       assert.equal(headers.get(name), submitPublicDocuments ? '1' : null);
     }
+    assert.equal(checks, submitPublicDocuments ? 1 : 0);
   }
+});
+
+for (const kind of ['page', 'PDF']) {
+  test(`public ${kind} submissions require the opted in account after an outage`, async () => {
+    const responses = [
+      () => {
+        throw new Error('Offline');
+      },
+      () => new Response('', { status: 503 }),
+      () => Response.json({ user_id: 9 }),
+      () => new Response(''),
+      () => Response.json({ user_id: 7 }),
+    ];
+    const b = browser({
+      submitPublicDocuments: true,
+      sourceURL: kind === 'PDF' ? 'https://example.com/file.pdf' : 'https://example.com/page',
+      profile: () => responses.shift()(),
+    });
+    const submit = kind === 'PDF' ? b.indexCurrent : b.submit;
+    const failures = responses.length - 1;
+    for (let i = 0; i < failures; i++) {
+      assert.ok((await submit()).error);
+      assert.equal(b.submissionHeaders.length, 0);
+    }
+    assert.equal((await submit()).status_code, 201);
+    assert.equal(b.submissionHeaders.length, 1);
+    const headers = new Headers(b.submissionHeaders[0]);
+    assert.equal(headers.get('X-Nogon-Public'), '1');
+    assert.equal(headers.get('X-Hister-Public'), '1');
+  });
+}
+
+test('a public upload retry verifies the refreshed browser session', async () => {
+  const b = browser({
+    submitPublicDocuments: true,
+    pageStatus: 403,
+    profile: (headers) => Response.json({ user_id: headers.has('Cookie') ? 9 : 7 }),
+  });
+  assert.match((await b.submit()).error, /current account/);
+  assert.equal(b.documents.length, 1);
 });

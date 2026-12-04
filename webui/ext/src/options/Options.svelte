@@ -7,81 +7,31 @@
   import SettingsInput from './SettingsInput.svelte';
   import { Plus, Trash2, Sun, Moon } from '@lucide/svelte';
   import { ModeWatcher, toggleMode, mode } from 'mode-watcher';
-  import { fetchAPI, syncServerCookies } from '../modules/network';
-  import { DEFAULT_SERVER_URL } from '../modules/settings';
+  import { syncServerCookies } from '../modules/network';
+  import {
+    createProfileSettings,
+    DEFAULT_SERVER_URL,
+    ensureDefaultServerURL,
+    profileMessages,
+    saveConnection,
+  } from '../modules/settings';
 
   let url = $state(DEFAULT_SERVER_URL);
   let accessToken = $state('');
   let customHeaders: { name: string; value: string }[] = $state([]);
-  let submitPublicDocuments = $state(false);
-  let profileUserID = $state(0);
+  const profile = createProfileSettings();
   let message = $state('');
   let messageType: 'success' | 'error' = $state('success');
 
-  function isAuthenticated(userID: number): boolean {
-    return userID > 0;
-  }
-
-  chrome.storage.local.get(
-    [
-      'histerURL',
-      'histerToken',
-      'histerCustomHeaders',
-      'submitPublicDocuments',
-      'histerProfileUserID',
-    ],
-    (data) => {
-      if (!data['histerURL']) {
-        chrome.storage.local.set({ histerURL: DEFAULT_SERVER_URL });
-      }
-      url = data['histerURL'] || DEFAULT_SERVER_URL;
-      accessToken = data['histerToken'] || '';
-      customHeaders = Array.isArray(data['histerCustomHeaders']) ? data['histerCustomHeaders'] : [];
-      submitPublicDocuments = data['submitPublicDocuments'] === true;
-      profileUserID = Number(data['histerProfileUserID'] ?? 0);
-      refreshProfileUserID(url, customHeaders);
-    },
-  );
-
-  function setProfileUserID(userID: number) {
-    profileUserID = userID;
-    chrome.storage.local.set({ histerProfileUserID: userID });
-    if (!isAuthenticated(userID) && submitPublicDocuments) {
-      submitPublicDocuments = false;
-      chrome.storage.local.set({ submitPublicDocuments: false });
+  chrome.storage.local.get(['histerURL', 'histerToken', 'histerCustomHeaders'], (data) => {
+    if (!data['histerURL']) {
+      chrome.storage.local.set({ histerURL: DEFAULT_SERVER_URL });
     }
-  }
-
-  async function refreshProfileUserID(
-    serverURL: string,
-    headersList = customHeaders,
-    token = accessToken,
-  ): Promise<boolean> {
-    let profileURL = serverURL;
-    if (!profileURL.endsWith('/')) {
-      profileURL += '/';
-    }
-    try {
-      const response = await fetchAPI(profileURL + 'api/profile', {
-        customHeaders: headersList,
-        accessToken: token,
-      });
-      if (!response.ok) {
-        setProfileUserID(0);
-        return false;
-      }
-      let userID = 0;
-      try {
-        const profile = await response.json();
-        userID = Number(profile?.user_id ?? 0);
-      } catch (_) {}
-      setProfileUserID(userID);
-      return true;
-    } catch (_) {
-      setProfileUserID(0);
-      return false;
-    }
-  }
+    url = data['histerURL'] || DEFAULT_SERVER_URL;
+    accessToken = data['histerToken'] || '';
+    customHeaders = Array.isArray(data['histerCustomHeaders']) ? data['histerCustomHeaders'] : [];
+    void profile.check();
+  });
 
   function addHeader() {
     customHeaders.push({ name: '', value: '' });
@@ -95,16 +45,11 @@
     e.preventDefault();
     const headersToSave = customHeaders.filter((h) => h.name.trim() !== '');
     const tokenToSave = accessToken.trim();
-    await chrome.storage.local.set({
-      histerURL: url,
-      histerToken: tokenToSave,
-      histerCustomHeaders: $state.snapshot(headersToSave),
-      submitPublicDocuments: isAuthenticated(profileUserID) && submitPublicDocuments,
-    });
+    await saveConnection(url, tokenToSave, $state.snapshot(headersToSave));
     customHeaders = headersToSave;
     accessToken = tokenToSave;
-    const authenticated = await refreshProfileUserID(url, headersToSave, tokenToSave);
-    if (tokenToSave && !authenticated) {
+    const status = await profile.check();
+    if (tokenToSave && status === 'rejected') {
       message = 'Settings saved, but the access token was rejected.';
       messageType = 'error';
     } else {
@@ -113,29 +58,20 @@
     }
   }
 
-  function toggleSubmitPublicDocuments() {
-    chrome.storage.local.set({
-      submitPublicDocuments: isAuthenticated(profileUserID) && submitPublicDocuments,
-    });
-  }
-
   async function authenticate() {
-    let authURL = url;
-    if (!authURL.endsWith('/')) {
-      authURL += '/';
-    }
     try {
-      const cookieHeader = await syncServerCookies(authURL);
+      const cookieHeader = await syncServerCookies(await ensureDefaultServerURL());
       if (!cookieHeader) {
         message =
           'No cookies found for server URL. Make sure you are logged in to the Nogon web app.';
         messageType = 'error';
         return;
       }
-      if (await refreshProfileUserID(url)) {
+      const status = await profile.check();
+      if (status === 'connected') {
         message = 'Authentication successful';
         messageType = 'success';
-      } else {
+      } else if (status === 'rejected') {
         message = 'Authentication failed. Make sure you are logged in to the Nogon web app.';
         messageType = 'error';
       }
@@ -194,6 +130,14 @@
           </div>
         {/if}
 
+        {#if $profile && $profile.status !== 'connected'}
+          <div class="font-inter flex items-center justify-between gap-3 px-5 py-3 text-sm">
+            <span role="status">{profileMessages[$profile.status]}</span>
+            {#if $profile.status !== 'rejected'}
+              <Button variant="outline" size="sm" onclick={() => profile.check()}>Retry</Button>
+            {/if}
+          </div>
+        {/if}
         <form onsubmit={save} class="space-y-6">
           <SettingsInput
             label="Server URL"
@@ -252,7 +196,7 @@
             </Button>
           </div>
 
-          {#if isAuthenticated(profileUserID)}
+          {#if $profile?.status === 'connected' && $profile.userID > 0}
             <div class="flex items-center justify-between">
               <div>
                 <Label
@@ -267,8 +211,8 @@
               </div>
               <Switch
                 id="submit-public-documents"
-                bind:checked={submitPublicDocuments}
-                onCheckedChange={toggleSubmitPublicDocuments}
+                checked={$profile.submitPublicDocuments}
+                onCheckedChange={profile.setPublicDocuments}
               />
             </div>
           {/if}
@@ -281,15 +225,17 @@
             Save Settings
           </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onclick={authenticate}
-            class="border-brutal-border font-outfit hover:border-nogon-indigo h-12 w-full border-[3px] text-base font-bold tracking-wide transition-all"
-          >
-            Authenticate with Browser Session
-          </Button>
+          {#if $profile?.status === 'connected' || $profile?.status === 'rejected'}
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onclick={authenticate}
+              class="border-brutal-border font-outfit hover:border-nogon-indigo h-12 w-full border-[3px] text-base font-bold tracking-wide transition-all"
+            >
+              Authenticate with Browser Session
+            </Button>
+          {/if}
         </form>
       </Card.Content>
     </Card.Root>
