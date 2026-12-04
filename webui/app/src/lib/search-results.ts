@@ -50,7 +50,7 @@ export function mergeSearchResults(
     return docs.map((doc) => ({ ...doc, finalScore: doc.score ?? 0, sourceType: 'keyword' }));
   }
 
-  const maxScore = Math.max(...docs.map((doc) => doc.score ?? 0), 1);
+  const maxScore = docs.reduce((max, doc) => Math.max(max, doc.score ?? 0), 1);
   const semanticScores = new Map(hits.map((hit) => [hit.doc_id, hit.similarity]));
   const merged = new Map<string, MergedResult>();
 

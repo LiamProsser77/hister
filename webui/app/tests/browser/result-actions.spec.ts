@@ -1172,6 +1172,138 @@ test('JSON export includes all loaded pages and drops the cursor after the last 
   expect(exported.page_key).toBeUndefined();
 });
 
+async function mockExportSearch(page: Page, count: number) {
+  await mockAPI(page, { config: { disablePreviews: true } });
+  const documents = Array.from({ length: count }, (_, i) => ({
+    url: `${original}/${i + 1}`,
+    title: `Article ${i + 1}`,
+    domain: 'example.com',
+  }));
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage(() =>
+      socket.send(
+        JSON.stringify({ documents: documents.slice(0, 20), total: count, page_key: 'next' }),
+      ),
+    );
+  });
+  return documents;
+}
+
+test('search exports distinguish loaded results from all matches without changing the list', async ({
+  page,
+}) => {
+  const documents = await mockExportSearch(page, 23);
+  const query = 'article domain:example.com sort:date';
+  await page.route('**/search?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const { text, page_key } = JSON.parse(params.get('query')!);
+    if (text !== query || !['next', 'last'].includes(page_key)) {
+      await route.fulfill({ status: 400 });
+      return;
+    }
+    const response =
+      page_key === 'next'
+        ? { documents: documents.slice(20, 22), page_key: 'last' }
+        : { documents: documents.slice(22) };
+    await route.fulfill({ json: response });
+  });
+  await page.goto('/?' + new URLSearchParams({ q: query }));
+  const rows = page.locator('[data-result]');
+  await expect(rows).toHaveCount(20);
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  const scope = page.getByRole('combobox', { name: 'Export scope' });
+  await expect(scope.locator('option:checked')).toHaveText('20 loaded results');
+  await expect(scope.getByRole('option', { name: 'All 23 matches' })).toBeAttached();
+  for (const [choice, count] of [
+    ['20 loaded results', 20],
+    ['All 23 matches', 23],
+  ] as const) {
+    await scope.selectOption({ label: choice });
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'CSV', exact: true }).click();
+    const csv = await readFile(await (await downloaded).path(), 'utf8');
+    expect(csv.split('\n').slice(1)).toEqual(
+      documents.slice(0, count).map((doc) => `"${doc.url}","${doc.title}","example.com",""`),
+    );
+    await expect(rows).toHaveCount(20);
+  }
+});
+
+test('CSV and RSS include the pinned and semantic results counted in the export', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { disablePreviews: true, semanticEnabled: true } });
+  await page.addInitScript(() => localStorage.setItem('hister-semantic-on', 'true'));
+  const [pinned, keyword, semantic] = ['pinned', 'keyword', 'similar'].map((title) => ({
+    id: title,
+    url: `${original}/${title}`,
+    title,
+    domain: 'example.com',
+  }));
+  await page.routeWebSocket('**/search', (socket) => {
+    socket.onMessage(() =>
+      socket.send(
+        JSON.stringify({
+          documents: [keyword],
+          total: 2,
+          history: [{ ...pinned, pinned: true }],
+          semantic_hits: [{ doc_id: semantic.id, similarity: 1, document: semantic }],
+        }),
+      ),
+    );
+  });
+  await page.goto('/?q=article');
+  await expect(page.locator('[data-result]')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await expect(page.getByText('Export 3 results', { exact: true })).toBeVisible();
+  for (const format of ['CSV', 'RSS']) {
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: format, exact: true }).click();
+    const contents = await readFile(await (await downloaded).path(), 'utf8');
+    expect(contents.match(/https:\/\/example\.com\/article\/\w+/g)?.sort()).toEqual([
+      keyword.url,
+      pinned.url,
+      semantic.url,
+    ]);
+  }
+});
+
+test('a failed export downloads nothing and can be retried from the same search', async ({
+  page,
+}) => {
+  const documents = await mockExportSearch(page, 21);
+  await page.route('**/search?*', (route) =>
+    route.fulfill({ json: { documents: documents.slice(20) } }),
+  );
+  await page.route('**/search?*', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  const downloads: string[] = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  await page.goto('/?q=article');
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Export scope' })
+    .selectOption({ label: 'All 21 matches' });
+  const json = page.getByRole('button', { name: 'JSON', exact: true });
+  await json.click();
+  await expect(page.getByRole('alert')).toHaveText('Could not export the results. Try again.');
+  expect(downloads).toEqual([]);
+  const downloaded = page.waitForEvent('download');
+  await json.click();
+  const results = JSON.parse(await readFile(await (await downloaded).path(), 'utf8'));
+  expect(results.documents).toEqual(documents);
+  expect(results.page_key).toBeUndefined();
+  await expect(page.locator('[data-result]')).toHaveCount(20);
+});
+
+test('a full final page shows one export count', async ({ page }) => {
+  await mockExportSearch(page, 20);
+  await page.goto('/?q=article');
+  await expect(page.locator('[data-result]')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  await expect(page.getByText('Export 20 results', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Export scope' })).toHaveCount(0);
+});
+
 const confirmDeleteLabel = 'Ask before deleting a single result';
 
 test('a guest can restore the single result prompt and remember the choice from the dialog', async ({

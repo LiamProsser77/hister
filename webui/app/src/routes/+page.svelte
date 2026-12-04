@@ -7,6 +7,7 @@
     WebSocketManager,
     KeyHandler,
     getSearchUrl,
+    collectSearchPages,
     exportJSON,
     exportCSV,
     exportRSS,
@@ -193,6 +194,10 @@
   let latestSearchRequest = 0;
   let pendingPageRequest = 0;
   const hasMore = $derived(!!lastResults?.page_key);
+  const exportFormats = ['JSON', 'CSV', 'RSS'] as const;
+  let exportScope = $state<'loaded' | 'all'>('loaded');
+  let exportRequest = $state<AbortController | null>(null);
+  let exportError = $state('');
   let sentinelEl = $state<HTMLElement | undefined>();
   let highlightIdx = $state(0);
   const currentSort = $derived(sortValueFromQuery(query, config.search));
@@ -445,24 +450,34 @@
     tipWasSearching = isSearching;
   });
 
-  const mergedResults = $derived(
-    mergeSearchResults(lastResults?.documents ?? [], lastResults?.semantic_hits, {
+  function getDisplayResults(results: SearchResults | null): DisplayResult[] {
+    const merged = mergeSearchResults(results?.documents ?? [], results?.semantic_hits, {
       semanticEnabled: semanticOn,
       weight: semanticWeight() ?? 0,
       sort: currentSort,
       userId: getUserId(),
-    }),
-  );
+    });
+    return [
+      ...(results?.history ?? []).map((r) => ({
+        ...r,
+        isPinned: r.pinned ?? false,
+        isHistoryResult: true,
+      })),
+      ...merged.map((r) => ({ ...r, isPinned: false, isHistoryResult: false })),
+    ];
+  }
 
-  const displayResults = $derived<DisplayResult[]>([
-    ...(lastResults?.history ?? []).map((r): DisplayResult => ({
-      ...r,
-      isPinned: r.pinned ?? false,
-      isHistoryResult: true,
-    })),
-    ...mergedResults.map((r): DisplayResult => ({ ...r, isPinned: false, isHistoryResult: false })),
-  ]);
+  const displayResults = $derived(getDisplayResults(lastResults));
   const totalResults = $derived(displayResults.length);
+  // Pinned and semantic results can overlap keyword matches on later pages.
+  const exportTotal = $derived(
+    lastResults?.history?.length || lastResults?.semantic_hits?.length
+      ? undefined
+      : lastResults?.total,
+  );
+  const hasMoreToExport = $derived(
+    hasMore && (exportTotal === undefined || totalResults < exportTotal),
+  );
   const resultCount = $derived(Math.max(lastResults?.total ?? 0, totalResults));
   const hasResults = $derived(!searchPending && totalResults > 0);
   const showPreviewPanel = $derived(
@@ -751,6 +766,44 @@
       wsManager?.sendImmediate(JSON.stringify(buildSearchQuery(query, searchQueryOpts(pageKey)))) ??
       0;
   }
+
+  async function exportResults(format: (typeof exportFormats)[number]) {
+    if (!lastResults || searchPending || exportRequest) return;
+    const text = query;
+    const controller = new AbortController();
+    exportRequest = controller;
+    exportError = '';
+    try {
+      const results =
+        exportScope === 'all' && hasMoreToExport
+          ? await collectSearchPages(
+              lastResults,
+              new URL(config.wsUrl).pathname,
+              buildSearchQuery(text, searchQueryOpts()),
+              controller.signal,
+            )
+          : lastResults;
+      if (controller.signal.aborted) return;
+      if (format === 'JSON') {
+        exportJSON(results);
+        return;
+      }
+      const rows = results === lastResults ? displayResults : getDisplayResults(results);
+      if (format === 'CSV') exportCSV(rows);
+      else exportRSS(rows, text);
+    } catch {
+      if (!controller.signal.aborted) exportError = 'Could not export the results. Try again.';
+    } finally {
+      exportRequest = null;
+    }
+  }
+
+  $effect(() => {
+    currentSearchMessage;
+    exportScope = 'loaded';
+    exportError = '';
+    return () => exportRequest?.abort();
+  });
 
   let lastPushedEmpty = true;
   const debouncedURLUpdate = createDebouncer(updateURL, 1000);
@@ -1459,7 +1512,7 @@
   });
 
   // Auto-load the readability panel for the focused result on desktop.
-  // Tracks mergedResults (not just lastResults) so that reordering caused by
+  // Tracks displayResults so that reordering caused by
   // the semantic weight slider also refreshes the panel.
   // Uses data instead of DOM queries so it works when results are hidden (fullscreen mode).
   $effect(() => {
@@ -2164,34 +2217,47 @@
                               class="font-inter text-text-brand-muted flex items-center gap-1.5 text-xs font-semibold"
                             >
                               <Download class="size-3" />
-                              Export Results
+                              {hasMoreToExport
+                                ? 'Export results'
+                                : `Export ${totalResults} ${totalResults === 1 ? 'result' : 'results'}`}
                             </p>
+                            {#if hasMoreToExport}
+                              <select
+                                aria-label="Export scope"
+                                bind:value={exportScope}
+                                disabled={!!exportRequest}
+                                class="border-border-brand-muted bg-card-surface text-text-brand w-full rounded border px-2 py-1 text-sm"
+                              >
+                                <option value="loaded">
+                                  {totalResults} loaded {totalResults === 1 ? 'result' : 'results'}
+                                </option>
+                                <option value="all">
+                                  {exportTotal === undefined
+                                    ? 'All matches'
+                                    : `All ${exportTotal} matches`}
+                                </option>
+                              </select>
+                            {/if}
                             <div class="flex flex-wrap gap-2">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                                onclick={() => exportJSON(lastResults!)}
-                              >
-                                JSON
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                                onclick={() => exportCSV(lastResults!, query)}
-                              >
-                                CSV
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
-                                onclick={() => exportRSS(lastResults!, query)}
-                              >
-                                RSS
-                              </Button>
+                              {#each exportFormats as format}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  class="border-nogon-indigo text-nogon-indigo hover:bg-nogon-indigo/10 h-7 border-[2px] text-xs"
+                                  disabled={!!exportRequest}
+                                  onclick={() => exportResults(format)}
+                                >
+                                  {format}
+                                </Button>
+                              {/each}
                             </div>
+                            {#if exportRequest}
+                              <p role="status" class="text-text-brand-muted text-xs">
+                                Preparing export…
+                              </p>
+                            {:else if exportError}
+                              <p role="alert" class="text-nogon-rose text-xs">{exportError}</p>
+                            {/if}
                           </div>
                           {#if config.canWrite}
                             <Separator class="bg-border-brand-muted" />

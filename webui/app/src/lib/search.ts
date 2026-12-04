@@ -148,12 +148,39 @@ export function exportJSON(results: SearchResults): void {
   if (results) downloadJSON(results, 'results.json');
 }
 
-export function exportCSV(results: SearchResults, query: string): void {
-  if (!results?.documents) return;
+export async function collectSearchPages(
+  results: SearchResults,
+  searchPath: string,
+  query: QueryParams,
+  signal: AbortSignal,
+): Promise<SearchResults> {
+  const documents = [...(results.documents ?? [])];
+  const seen = new Set<string>();
+  let cursor = results.page_key;
+  while (cursor) {
+    if (seen.has(cursor)) throw new Error('Search returned a repeated page');
+    seen.add(cursor);
+    const params = new URLSearchParams({
+      query: JSON.stringify({ ...query, limit: 100, page_key: cursor }),
+    });
+    const response = await fetch(`${searchPath}?${params}`, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!response.ok) throw new Error('Could not load a search page');
+    const page: SearchResults = await response.json();
+    if (page.error || !Array.isArray(page.documents)) throw new Error('Invalid search page');
+    documents.push(...page.documents);
+    cursor = page.page_key;
+  }
+  return { ...results, documents, page_key: undefined };
+}
+
+export function exportCSV(documents: SearchResult[]): void {
   downloadFile(
     [
       ['url', 'title', 'domain', 'score'],
-      ...results.documents.map((d) => [d.url, d.title, d.domain, String(d.score || '')]),
+      ...documents.map((d) => [d.url, d.title, d.domain, String(d.score || '')]),
     ]
       .map((r) => r.map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(','))
       .join('\n'),
@@ -162,14 +189,13 @@ export function exportCSV(results: SearchResults, query: string): void {
   );
 }
 
-export function exportRSS(results: SearchResults, query: string): void {
-  if (!results?.documents) return;
+export function exportRSS(documents: SearchResult[], query: string): void {
   downloadFile(
     `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
     <title>Nogon search: ${escapeXML(query)}</title>
-    ${results.documents.map((d) => `<item><title>${escapeXML(d.title || '')}</title><link>${escapeXML(d.url || '')}</link></item>`).join('')}
+    ${documents.map((d) => `<item><title>${escapeXML(d.title || '')}</title><link>${escapeXML(d.url || '')}</link></item>`).join('')}
   </channel>
 </rss>`,
     'results.rss',
