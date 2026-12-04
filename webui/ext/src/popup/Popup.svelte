@@ -7,7 +7,7 @@
   import SettingsInput from '../options/SettingsInput.svelte';
   import * as Tooltip from '@nogon/components/ui/tooltip';
   import { SkipRuleActions, buildUrlSkipPattern, buildDomainSkipPattern } from '@nogon/components';
-  import { Settings, Sun, Moon, Save, Info, Check, TriangleAlert } from '@lucide/svelte';
+  import { Settings, Sun, Moon, Info, TriangleAlert } from '@lucide/svelte';
   import { slide } from 'svelte/transition';
   import { ModeWatcher, toggleMode, mode } from 'mode-watcher';
   import { fetchAPI, syncServerCookies } from '../modules/network';
@@ -240,10 +240,9 @@
     });
   }
 
-  function saveLabel() {
+  function saveDefaultLabel() {
     chrome.storage.local.set({ histerLabel: pageLabel }, () => {
-      setSuccessMessage('Label saved');
-      //reindex();
+      setSuccessMessage('Default label saved');
     });
   }
 
@@ -450,72 +449,50 @@
       <!-- Label section -->
       <div class="border-brutal-border border-b-[3px] px-5 py-4">
         <div class="mb-2 flex items-center gap-1">
-          <p class="font-outfit text-text-brand text-xs font-bold tracking-widest">Label</p>
+          <Label
+            for="page-label"
+            class="font-outfit text-text-brand text-xs font-bold tracking-widest"
+          >
+            Label
+          </Label>
           <Tooltip.Provider delayDuration={0}>
             <Tooltip.Root>
-              <Tooltip.Trigger>
+              <Tooltip.Trigger aria-label="About page labels">
                 <Info size={16} class="cursor-help" />
               </Tooltip.Trigger>
               <Tooltip.Portal>
                 <Tooltip.Content class="max-w-52 text-xs">
                   Search with <span class="font-mono">label:yourtext</span> to filter results.<br />
-                  Useful for labeling pages, research sessions or differentiating browser profiles.
+                  The default label applies to future pages indexed from this browser profile.
                 </Tooltip.Content>
               </Tooltip.Portal>
             </Tooltip.Root>
           </Tooltip.Provider>
         </div>
-        <div class="flex gap-2">
-          <Input
-            type="text"
-            bind:value={pageLabel}
-            placeholder="Add label..."
-            class="bg-page-bg border-nogon-indigo font-fira text-text-brand placeholder:text-text-brand-muted focus-visible:border-nogon-coral h-9 flex-1 border-[3px] px-3 text-sm shadow-none transition-colors focus-visible:ring-0"
-          />
-          <Tooltip.Provider delayDuration={0}>
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="outline"
-                    onclick={saveLabel}
-                    aria-label="Save label"
-                    class="border-brutal-border font-outfit hover:border-nogon-indigo h-9 border-[3px] px-3 text-sm font-bold tracking-wide transition-all hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
-                  >
-                    <Save size={16} />
-                  </Button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Content class="max-w-52 text-xs">
-                  Save as default label applied to all pages you index from now on with this profile
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
-          </Tooltip.Provider>
-          <Tooltip.Provider delayDuration={0}>
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="outline"
-                    onclick={applyLabel}
-                    aria-label="Apply label to this page"
-                    class="border-brutal-border font-outfit hover:border-nogon-indigo h-9 border-[3px] px-3 text-sm font-bold tracking-wide transition-all hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
-                  >
-                    <Check size={16} />
-                  </Button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Content class="max-w-52 text-xs">
-                  Apply label to this page only
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
-          </Tooltip.Provider>
+        <Input
+          id="page-label"
+          type="text"
+          bind:value={pageLabel}
+          placeholder="Add label..."
+          class="bg-page-bg border-nogon-indigo font-fira text-text-brand placeholder:text-text-brand-muted focus-visible:border-nogon-coral h-9 border-[3px] px-3 text-sm shadow-none transition-colors focus-visible:ring-0"
+        />
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={applyLabel}
+            class="border-brutal-border font-outfit hover:border-nogon-indigo border-[3px] px-2 font-bold hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
+          >
+            Apply to this page
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={saveDefaultLabel}
+            class="border-brutal-border font-outfit hover:border-nogon-indigo border-[3px] px-2 font-bold hover:shadow-[3px_3px_0_var(--brutal-shadow)]"
+          >
+            Save as default
+          </Button>
         </div>
       </div>
 

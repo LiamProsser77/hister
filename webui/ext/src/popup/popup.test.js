@@ -90,6 +90,49 @@ for (const view of ['popup', 'options']) {
   });
 }
 
+test('the popup visibly distinguishes applying a page label from saving the profile default', async (t) => {
+  const { context, worker, page } = await openExtension(t);
+  const articleURL = 'https://article.example/notes';
+  const applied = [];
+  await worker.evaluate(() => chrome.storage.local.set({ indexingEnabled: false }));
+  await context.route(/^https?:\/\//, (route) => {
+    const request = route.request();
+    if (request.url() === articleURL)
+      return route.fulfill({ contentType: 'text/html', body: '<title>Notes</title>' });
+    if (new URL(request.url()).pathname === '/api/label') applied.push(request.postDataJSON());
+    return route.fulfill({ json: { user_id: 7 } });
+  });
+  const article = await context.newPage();
+  await article.goto(articleURL);
+  await article.bringToFront();
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto(new URL('/popup.html', worker.url()).href);
+  await expect(page.getByPlaceholder('Add label...')).toBeEditable();
+  const apply = page.getByRole('button', { name: 'Apply to this page', exact: true });
+  const save = page.getByRole('button', { name: 'Save as default', exact: true });
+  for (const [action, name] of [
+    [apply, 'Apply to this page'],
+    [save, 'Save as default'],
+  ]) {
+    await expect(action).toHaveText(name, { useInnerText: true });
+    await expect(action).toBeInViewport({ ratio: 1 });
+  }
+  const label = page.getByRole('textbox', { name: 'Label', exact: true });
+  await label.fill('research');
+  await save.click();
+  await expect(page.getByText('Default label saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(label).toHaveValue('research');
+  assert.deepEqual(applied, []);
+
+  await label.fill('reading');
+  await apply.click();
+  await expect(page.getByText('Label applied to this page', { exact: true })).toBeVisible();
+  assert.deepEqual(applied, [{ url: articleURL, label: 'reading' }]);
+  await page.reload();
+  await expect(label).toHaveValue('research');
+});
+
 test('a short popup shows recovery controls first and restores page actions after reconnecting', async (t) => {
   const { context, worker, page } = await openExtension(t);
   await page.setViewportSize({ width: 320, height: 220 });
