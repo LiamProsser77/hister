@@ -7,8 +7,6 @@ description: 'Diagnose server startup, interface, extension, import, memory, and
 
 Start with the diagnostic commands below to identify configuration, connection, and indexing problems.
 
-If you still need help, use the Community links in this page's footer.
-
 ## Run Diagnostics First
 
 ```bash
@@ -24,6 +22,9 @@ Read the message beside each result:
 | `ok`      | This check passed. Continue to any warnings or errors.                                |
 | `warning` | Review the message for checks that could not be completed.                            |
 | `error`   | Follow the suggested action, then run `nogon doctor` again to check whether it helps. |
+
+[Ask the community](https://discord.gg/beEyuHxRSs) on Discord if you need help interpreting a result.
+[Report a bug](https://github.com/asciimoo/nogon/issues/new) on GitHub if you can reproduce a problem.
 
 Use the same `--config`, `--server-url`, and authentication settings as the command you are troubleshooting. In multi user mode, checking the server's index and extractor programs requires an admin token. Older servers may report that diagnostics are unavailable; updating the server enables those checks.
 
