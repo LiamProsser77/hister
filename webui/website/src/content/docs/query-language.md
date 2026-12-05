@@ -28,10 +28,10 @@ Choose a query under **Pinned searches** to run it again, or use its unpin butto
 Use double quotes to search for exact phrases:
 
 ```textplain
-"privacy policy"
+"slay the spire"
 ```
 
-This finds pages containing the exact phrase "privacy policy" (not just pages with both words separately).
+The search `slay the spire` can find the words across a title, body, or URL. With quotes, `"slay the spire"` requires the words together in the title or body, including `the`.
 
 Quotes also keep query operators literal. For example, `"domain:example.com"` searches for that
 phrase in document content, and `"-archived"` does not exclude documents. To exclude a phrase,

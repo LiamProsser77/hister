@@ -26,7 +26,7 @@ indexer:
 | `detect_languages`            | `true`  | Automatically identifies document languages. Set to `false` to turn detection off.                              |
 | `languages`                   | `[]`    | An empty list considers all supported languages. A list must contain at least two distinct supported languages. |
 | `language_detection_accuracy` | `low`   | `low` uses less memory; `high` can improve detection of short text.                                             |
-| `keep_stopwords`              | `false` | Set to `true` to keep common words such as `for` and `your` searchable.                                         |
+| `keep_stopwords`              | `false` | Set to `true` to index common words such as `for` and `your`.                                                   |
 
 Configure these settings on the server and on any machine where you run service imports. They affect document search, not the interface language or the language a website serves.
 
@@ -46,7 +46,7 @@ Each document has one language label. Mixed language pages, code, names, and ver
 | Content in a known set of languages | A list such as `['en', 'de']`, accuracy `low` | Uses less memory, but content in other languages may receive an incorrect label.                                    |
 | Short notes or snippets             | Accuracy `high`                               | Can improve detection of short text, at the cost of more memory. Very short or unclear text can still be `unknown`. |
 | Minimal resource use                | `detect_languages: false`                     | Turns off automatic language detection for newly processed documents.                                               |
-| Phrases containing common words     | `keep_stopwords: true`                        | Keeps words such as `for` and `your` searchable, using more storage.                                                |
+| Phrases containing common words     | `keep_stopwords: true`                        | Speeds up searches that contain common words, using more storage.                                                   |
 
 You can use either accuracy mode with all supported languages or a restricted list. Preserving common words changes search matching, not detection accuracy.
 
@@ -131,7 +131,9 @@ Manual pins also accept `iw` for Hebrew (`he`) and `ji` for Yiddish (`yi`). Thes
 
 ## Stop Words and Phrase Searches
 
-Stop words are common words such as `for` and `your`. Nogon may omit them from searches by default. To keep them searchable:
+Stop words are common words such as `for` and `your`. By default, Nogon checks saved page content for these words when you include them in a longer search or a quoted phrase. Broad searches can take longer. An unquoted search made entirely of omitted words can still match a URL or domain.
+
+To index common words so you can also find them on their own:
 
 ```yaml
 indexer:
@@ -139,9 +141,7 @@ indexer:
   keep_stopwords: true
 ```
 
-This is useful for searches such as `text:"for your information"`, where common words are part of the phrase you want to match. Searches still allow the usual spelling and word form variations; quotes do not require an exact character for character match.
-
-Preserving common words can increase storage use. Reindex existing documents after changing this setting so those words become searchable in previously saved content too.
+Preserving common words can increase storage use. Reindex existing documents to apply a change to this setting.
 
 ## Environment Overrides
 

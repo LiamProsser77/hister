@@ -16,6 +16,9 @@ import (
 func buildBoolQ(t *testing.T, s string) *query.BooleanQuery {
 	t.Helper()
 	q := Build(s)
+	if mapped, ok := q.(*languageQuery); ok {
+		q = mapped.Query
+	}
 	bq, ok := q.(*query.BooleanQuery)
 	if !ok {
 		t.Fatalf("Build(%q): expected *query.BooleanQuery, got %T", s, q)
