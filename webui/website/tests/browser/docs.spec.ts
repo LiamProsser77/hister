@@ -130,6 +130,15 @@ test('new users can follow the setup steps from installation to their first sear
     const setup = page.getByRole('region', { name: 'Start searching with Nogon' });
     await setup.getByRole('link', { name: new RegExp(link) }).click();
     await expect(page.getByRole('heading', { name: destination, exact: true })).toBeInViewport();
+    if (link === 'Connect your browser') {
+      const article = await page.getByRole('article').innerText();
+      const afterInstallLinks = article.split('Install from Firefox Add-ons')[1];
+      expect(afterInstallLinks).toBeDefined();
+      const extensionSetup = afterInstallLinks.split('Accessing the Web Interface')[0];
+      for (const control of ['Automatic indexing', 'Index this page now', 'This Domain']) {
+        expect(extensionSetup).toContain(control);
+      }
+    }
     if (link === 'Find your first page') {
       await expect(
         page.getByText('Search for a few distinctive words from the page.', { exact: false }),
