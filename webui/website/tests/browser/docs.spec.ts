@@ -144,6 +144,28 @@ test('new users can follow the setup steps from installation to their first sear
   ).toBeVisible();
 });
 
+test('the installation guide starts with links to each installation method', async ({ page }) => {
+  await page.goto('/docs/installing');
+  const article = page.getByRole('article');
+  const title = 'Choose an installation method';
+  await expect(article.getByRole('heading', { level: 2 }).first()).toHaveText(title);
+  const chooser = article.getByRole('navigation', { name: title });
+
+  for (const [method, anchor] of [
+    ['Prebuilt binary', 'prebuilt-binary'],
+    ['Homebrew', 'homebrew'],
+    ['Docker', 'docker'],
+    ['Nix', 'nix'],
+    ['Proxmox VE', 'proxmox-ve'],
+    ['Systemd', 'systemd'],
+    ['Build from source', 'building-from-source'],
+  ]) {
+    await chooser.getByRole('link', { name: method, exact: true }).click();
+    await expect(page).toHaveURL(`/docs/installing#${anchor}`);
+    await expect(article.locator('h2:target')).toBeInViewport();
+  }
+});
+
 test('Start Here guides follow setup without a separate task section', async ({ page }) => {
   await page.goto('/docs');
   await expect(page.getByRole('region', { name: 'Common tasks' })).toHaveCount(0);

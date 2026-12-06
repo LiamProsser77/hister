@@ -5,13 +5,27 @@ title: 'Installing Nogon'
 description: 'Install a release binary, build from source, or run Nogon with Docker, Nix, or Proxmox VE.'
 ---
 
-The `nogon` program contains both the search server and the terminal client. For the fastest local setup, download a prebuilt binary and continue with the [quickstart guide](quickstart).
+The `nogon` program contains both the search server and the terminal client. If you only use the web interface on someone else's Nogon server, you can open it in your browser without installing anything.
+
+## Choose an installation method
+
+<nav aria-labelledby="choose-an-installation-method">
+
+- [Prebuilt binary](#prebuilt-binary) for the quickest local setup on Linux, macOS, or Windows.
+- [Homebrew](#homebrew) to install and update Nogon with `brew`.
+- [Docker](#docker) to run Nogon in a container.
+- [Nix](#nix) to run Nogon with Nix or manage it as a service.
+- [Proxmox VE](#proxmox-ve) to create an LXC container using the community installer.
+- [Systemd](#systemd) to set up a Linux system service manually.
+- [Build from source](#building-from-source) to compile Nogon yourself.
+
+</nav>
+
+After installation, follow the [quickstart guide](quickstart) to connect your browser and find your first page.
 
 New releases provide Nogon binaries. Older downloads and package listings may
 still use the Hister name. If your installation provides `hister`, use that
 command in place of `nogon` in these guides.
-
-If someone else already operates the Nogon server you use and you only search through the web interface, you do not need to install this program.
 
 ## Prebuilt binary
 
