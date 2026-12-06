@@ -153,6 +153,14 @@ test('new users can follow the setup steps from installation to their first sear
   ).toBeVisible();
 });
 
+test('the import guide links directly to the failed URL retry instructions', async ({ page }) => {
+  await page.goto('/docs/import');
+  await page.getByRole('link', { name: 'Retrying Failed URLs', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Inspect Failures', exact: true }),
+  ).toBeInViewport();
+});
+
 test('the installation guide starts with links to each installation method', async ({ page }) => {
   await page.goto('/docs/installing');
   const article = page.getByRole('article');
