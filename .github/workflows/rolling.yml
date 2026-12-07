@@ -27,7 +27,7 @@ jobs:
           go-version: 'stable'
 
       - name: Set up Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: latest
 
@@ -60,7 +60,7 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Update Latest Release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.0.5
         with:
           tag_name: rolling
           name: 'Nogon (Dev Build)'
