@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 	"gopkg.in/yaml.v3"
 
 	"github.com/asciimoo/nogon/config"
@@ -74,6 +77,72 @@ func TestOpenSearchContentType(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("OpenSearch metadata missing %q: %s", want, rec.Body.String())
 		}
+	}
+}
+
+func TestBasicSearchFormFindsIndexedDocument(t *testing.T) {
+	cfg, handler := newPublicTokenTestServer(t)
+	previousFiles := staticTextFiles
+	staticTextFiles = make(map[string][]byte)
+	t.Cleanup(func() { staticTextFiles = previousFiles })
+	if err := parseStaticFiles(""); err != nil {
+		t.Fatal(err)
+	}
+
+	const articleURL = "https://example.com/almanac"
+	const otherURL = "https://example.com/cookbook"
+	for _, doc := range []string{
+		`{"url":"` + articleURL + `","title":"Coastal almanac","text":"Tide tables for December."}`,
+		`{"url":"` + otherURL + `","title":"Winter recipes","text":"A collection of soups."}`,
+	} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodPost, "/api/add", strings.NewReader(doc), map[string]string{
+			"Content-Type": "application/json", "Authorization": "Bearer " + cfg.App.AccessToken,
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("index fixture: status %d, body %s", rec.Code, rec.Body)
+		}
+	}
+
+	getPage := func(target *url.URL) *goquery.Document {
+		t.Helper()
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, target.String(), nil, nil)
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("GET %s: status %d, Content-Type %q, want an HTML page", target, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		root, err := html.ParseWithOptions(rec.Body, html.ParseOptionEnableScripting(false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goquery.NewDocumentFromNode(root)
+	}
+
+	basicURL, err := url.Parse(cfg.BaseURL("/basic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := getPage(basicURL).Find("form").Find(`input[type="search"], input[type="text"], input:not([type])`).First()
+	name := input.AttrOr("name", "")
+	if name == "" {
+		t.Fatal("GET /basic has no search form with a named query field")
+	}
+	form := input.Closest("form")
+	if method := form.AttrOr("method", "get"); !strings.EqualFold(method, http.MethodGet) {
+		t.Fatalf("form method = %q, want GET", method)
+	}
+	action, err := basicURL.Parse(form.AttrOr("action", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Scheme != basicURL.Scheme || action.Host != basicURL.Host {
+		t.Fatalf("form submits to another origin: %s", action)
+	}
+	action.RawQuery = url.Values{name: {"tide"}}.Encode()
+	results := getPage(action)
+	if title := strings.TrimSpace(results.Find(`a[href="` + articleURL + `"]`).Text()); title != "Coastal almanac" {
+		t.Errorf("result link to %s has text %q, want Coastal almanac", articleURL, title)
+	}
+	if results.Find(`a[href="`+otherURL+`"]`).Length() != 0 {
+		t.Errorf("search for tide returned unrelated document %s", otherURL)
 	}
 }
 
