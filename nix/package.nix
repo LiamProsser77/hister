@@ -51,7 +51,7 @@ buildGoModule (finalAttrs: {
     ];
   };
 
-  vendorHash = "sha256-RN+reei0nihJDbkJXIrjL1bjxhOt9kkOGxlIdtZx17o=";
+  vendorHash = "sha256-zUURF2KBpncntIxtrlC3NQb1dIMrOUTTWlkNOIj1WFw=";
   proxyVendor = true;
 
   nativeBuildInputs = [
