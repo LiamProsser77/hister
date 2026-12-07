@@ -304,7 +304,8 @@ func TestBasicSearchDisplaysExcerptsAndFilePathsAsText(t *testing.T) {
 }
 
 func TestBasicSearchEmptyAndInvalidQueries(t *testing.T) {
-	_, handler := newPublicTokenTestServer(t)
+	cfg, handler := newPublicTokenTestServer(t)
+	cfg.App.RedirectOnNoResults = false
 	for _, tc := range []struct {
 		query   string
 		status  int
@@ -323,6 +324,62 @@ func TestBasicSearchEmptyAndInvalidQueries(t *testing.T) {
 		}
 		if got := page.Find("form input[name=q]").AttrOr("value", ""); got != tc.query {
 			t.Errorf("editable query = %q, want %q", got, tc.query)
+		}
+	}
+}
+
+func TestBasicSearchFollowsNextPage(t *testing.T) {
+	cfg, _, idx, user := newUserDeletionTestServer(t)
+	cfg.App.RedirectOnNoResults = true
+	if err := cfg.UpdateBaseURL("http://example.test/notes"); err != nil {
+		t.Fatal(err)
+	}
+	const query = "tides&ports"
+	if err := model.SaveUserRules(user.ID, &config.Rules{Aliases: config.Aliases{query: "title:journal"}}); err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for i := range 40 {
+		u := fmt.Sprintf("https://example.com/journal/%02d", i)
+		urls = append(urls, u)
+		if err := idx.AddDocument(&document.Document{URL: u, Title: "Journal", Updated: int64(100 + i), Processed: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := model.UpdateHistory(user.ID, query, urls[39], "Previously opened journal"); err != nil {
+		t.Fatal(err)
+	}
+	handler := registerEndpoints(cfg, idx)
+	headers := map[string]string{"Authorization": "Bearer " + user.Token}
+	target := "/notes/basic?q=" + url.QueryEscape(query) + "&sort=-date"
+	for i, want := range [][]string{append([]string{urls[39]}, urls[:20]...), urls[20:39], nil} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, target, nil, headers)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d: status %d, Location %q", i+1, rec.Code, rec.Header().Get("Location"))
+		}
+		page, err := goquery.NewDocumentFromReader(rec.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := page.Find("li a").Map(func(_ int, a *goquery.Selection) string { return a.AttrOr("href", "") })
+		if !slices.Equal(got, want) {
+			t.Fatalf("page %d: got %d links, want %d in date order with the history result first and shown once", i+1, len(got), len(want))
+		}
+		form := page.Find("form")
+		if form.AttrOr("action", "") != "/notes/basic" || form.Find("[name=page_key]").Length() > 0 || form.Find("[name=q]").AttrOr("value", "") != query {
+			t.Fatalf("page %d: editing the original query must start a fresh search", i+1)
+		}
+		next := page.Find("a[rel=next]")
+		if len(want) == 0 {
+			if next.Length() != 0 || !strings.Contains(page.Text(), "No more results") {
+				t.Fatal("expected the end of the search after two full index pages")
+			}
+			break
+		}
+		target = next.AttrOr("href", "")
+		u, err := url.Parse(target)
+		if err != nil || u.Path != "/notes/basic" || u.Query().Get("q") != query || u.Query().Get("sort") != "-date" || u.Query().Get("page_key") == "" {
+			t.Fatalf("page %d: invalid Next page link %q", i+1, target)
 		}
 	}
 }

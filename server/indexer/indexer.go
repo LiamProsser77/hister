@@ -1994,9 +1994,10 @@ func (i *Indexer) search(semanticConfig config.SemanticSearch, q *Query) (*Resul
 
 	if q.PageKey != "" {
 		var after []string
-		if err := json.Unmarshal([]byte(q.PageKey), &after); err == nil {
-			req.SetSearchAfter(after)
+		if err := json.Unmarshal([]byte(q.PageKey), &after); err != nil || len(after) != len(sortDefinition.Fields) {
+			return nil, fmt.Errorf("%w: invalid page key for the selected sort", querybuilder.ErrInvalidQuery)
 		}
+		req.SetSearchAfter(after)
 	}
 
 	if q.Facets {

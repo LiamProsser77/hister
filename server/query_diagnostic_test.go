@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asciimoo/nogon/server/indexer"
+	"github.com/asciimoo/nogon/server/model"
 	"github.com/asciimoo/nogon/server/testutil"
 
 	"github.com/gorilla/websocket"
@@ -72,6 +74,87 @@ func TestInvalidQueryDoesNotRedirectAwayFromDiagnostics(t *testing.T) {
 	rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/?q=needle", nil, nil)
 	if rec.Code != http.StatusFound {
 		t.Errorf("valid query with no results did not redirect: status %d", rec.Code)
+	}
+}
+
+func TestBasicSearchRedirects(t *testing.T) {
+	cfg, handler := newPublicTokenTestServer(t)
+	cfg.App.RedirectOnNoResults = false
+	cfg.App.SearchURL = "https://search.example/find?q={query}&lang=en"
+	const query = "tide & harbor/port + 50% #2"
+	location := func(target string, status int, headers map[string]string) string {
+		t.Helper()
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, target, nil, headers)
+		if rec.Code != status {
+			t.Fatalf("GET %s: status %d, want %d", target, rec.Code, status)
+		}
+		return rec.Header().Get("Location")
+	}
+	for _, path := range []string{"/basic", "/"} {
+		for _, bang := range []string{"!! " + query, query + " !!"} {
+			got := location(path+"?q="+url.QueryEscape(bang), http.StatusFound, nil)
+			u, err := url.Parse(got)
+			if err != nil || u.Host != "search.example" || u.Path != "/find" || u.Query().Get("q") != query || u.Query().Get("lang") != "en" || u.Fragment != "" {
+				t.Fatalf("external search lost query text: %q", got)
+			}
+		}
+	}
+	cfg.App.RedirectOnNoResults = true
+	cfg.App.SearchURL = "https://search.example/find/{query}?lang=en"
+	if got := location("/basic?q="+url.QueryEscape(query), http.StatusFound, nil); got != "https://search.example/find/tide%20%26%20harbor%2Fport%20%2B%2050%25%20%232?lang=en" {
+		t.Errorf("external path search location = %q", got)
+	}
+	if err := model.UpdateHistory(0, "almanac", "https://saved.example/notes", "Private notes"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/basic", "/"} {
+		location(path+"?q=almanac", http.StatusFound, nil)
+	}
+	headers := map[string]string{"Authorization": "Bearer " + cfg.App.AccessToken}
+	location("/basic?q=almanac", http.StatusOK, headers)
+	location("/basic?q=title%3A", http.StatusBadRequest, headers)
+	location("/basic", http.StatusOK, headers)
+}
+
+func TestBasicSearchRejectsInvalidPageKey(t *testing.T) {
+	_, handler := newPublicTokenTestServer(t)
+	for _, key := range []string{"expired", `["unrelated","sort","key","fields"]`} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=journal&page_key="+url.QueryEscape(key), nil, nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "page key") || !strings.Contains(rec.Body.String(), `value="journal"`) {
+			t.Errorf("invalid page key returned status %d without an editable diagnostic", rec.Code)
+		}
+	}
+}
+
+func TestSearchBackendErrorKeepsQueryLocal(t *testing.T) {
+	cfg := testutil.InitModel(t)
+	cfg.App.RedirectOnNoResults = true
+	idx, err := indexer.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Close()
+	handler := registerEndpoints(cfg, idx)
+	for _, path := range []string{"/basic", "/"} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, path+"?q=journal", nil, nil)
+		if rec.Code != http.StatusInternalServerError || rec.Header().Get("Location") != "" {
+			t.Errorf("%s on index error: status %d, Location %q", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+func TestSearchHistoryErrorKeepsQueryLocal(t *testing.T) {
+	cfg, handler := newTokenTestServer(t, false)
+	cfg.App.RedirectOnNoResults = true
+	if err := model.DB.Migrator().DropTable(&model.HistoryLink{}); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Authorization": "Bearer " + cfg.App.AccessToken}
+	for _, path := range []string{"/basic", "/"} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, path+"?q=journal", nil, headers)
+		if rec.Code != http.StatusInternalServerError || rec.Header().Get("Location") != "" {
+			t.Errorf("%s on history error: status %d, Location %q", path, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }
 

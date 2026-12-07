@@ -269,44 +269,49 @@ func serveSPA(c *webContext) {
 		return
 	}
 
-	// redirect to configured search engine if the query starts or ends with "!!"
 	q := c.Request.URL.Query().Get("q")
-	if strings.HasPrefix(q, "!!") || strings.HasSuffix(q, "!!") {
-		if strings.HasPrefix(q, "!!") {
-			q = q[2:]
-		} else if strings.HasSuffix(q, "!!") {
-			q = q[:len(q)-2]
-		}
-		c.Redirect(strings.Replace(c.Config.App.SearchURL, "{query}", strings.TrimSpace(q), 1))
+	if redirectBangSearch(c, q) {
 		return
 	}
 
-	// redirect to configured search engine if query string exists but we have no matching results
-	if q != "" && c.Config.App.RedirectOnNoResults {
-		res, err := searchIndex(c.Indexer, &indexer.Query{Text: q}, c.effectiveRules(), c.UserID)
+	if strings.TrimSpace(q) != "" && c.Config.App.RedirectOnNoResults && (c.Config.App.Public || c.Authenticated) {
+		res, err := searchIndex(c.Indexer, &indexer.Query{Text: q, Limit: 1}, c.effectiveRules(), c.UserID)
 		if errors.Is(err, querybuilder.ErrInvalidQuery) {
 			// Let the app display the diagnostic and keep the query editable.
 			serveIndex(c)
 			return
 		}
-		if err != nil {
-			res = &indexer.Results{}
-		}
-		hr, err := model.GetURLsByQuery(c.UserID, q)
-		if err == nil && len(hr) > 0 {
-			res.History = hr
+		if err == nil && len(res.Documents) == 0 && historyEnabled(c) {
+			res.History, err = model.GetURLsByQuery(c.UserID, q)
 		}
 		if err != nil {
 			serve500(c)
 			return
 		}
-		if len(res.Documents) == 0 && len(hr) == 0 {
-			c.Redirect(strings.Replace(c.Config.App.SearchURL, "{query}", q, 1))
+		if len(res.Documents) == 0 && len(res.History) == 0 {
+			redirectExternalSearch(c, q)
 			return
 		}
 	}
 	// Otherwise serve index.html for client-side routing
 	serveIndex(c)
+}
+
+func redirectBangSearch(c *webContext, q string) bool {
+	text, ok := strings.CutPrefix(q, "!!")
+	if !ok {
+		text, ok = strings.CutSuffix(q, "!!")
+	}
+	if ok {
+		redirectExternalSearch(c, strings.TrimSpace(text))
+	}
+	return ok
+}
+
+func redirectExternalSearch(c *webContext, q string) {
+	// {query} can be in either a query parameter or a path segment.
+	escaped := strings.ReplaceAll(url.QueryEscape(q), "+", "%20")
+	c.Redirect(strings.Replace(c.Config.App.SearchURL, "{query}", escaped, 1))
 }
 
 func serveLogin(c *webContext) {
@@ -577,6 +582,7 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
 {{end}}
 <form method="get" action="{{.Action}}">
   <label for="query">Search</label>
+  {{with .Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}
   <div>
     <input type="search" id="query" name="q" value="{{.Query}}">
     <button type="submit">Search</button>
@@ -589,8 +595,11 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
     {{range .History}}{{template "result" .}}{{end}}
     {{range .Documents}}{{template "result" .}}{{end}}
   </ol>
+  {{else if $.NextPage}}<p>These results were shown on the first page.</p>
+  {{else if $.Continued}}<p>No more results.</p>
   {{else}}<p>No results found.</p>{{end}}
 {{end}}
+{{with .NextPage}}<p><a rel="next" href="{{.}}">Next page</a></p>{{end}}
 </main>
 </body>
 </html>
@@ -609,23 +618,41 @@ func serveBasicSearch(c *webContext, stylesheets []string) {
 		c.Redirect(c.Config.BasePathPrefix() + "/auth")
 		return
 	}
+	params := c.Request.URL.Query()
+	pageKey := params.Get("page_key")
 	page := struct {
 		Stylesheets []string
 		Title       string
 		Action      string
 		Query       string
+		Sort        string
+		Continued   bool
+		NextPage    string
 		Error       string
 		Results     *indexer.Results
 	}{
 		Stylesheets: stylesheets,
 		Title:       c.Config.App.Title,
 		Action:      c.Config.BasePathPrefix() + "/basic",
-		Query:       c.Request.URL.Query().Get("q"),
+		Query:       params.Get("q"),
+		Continued:   pageKey != "",
+	}
+	if sort := params.Get("sort"); sort != "" {
+		if _, ok := searchschema.LookupSort(sort); ok {
+			page.Sort = sort
+		}
 	}
 	status := http.StatusOK
 	if strings.TrimSpace(page.Query) != "" {
-		query := &indexer.Query{Text: page.Query, Highlight: "HTML"}
-		results, err := doSearch(c.Indexer, query, c.effectiveRules(), c.UserID, historyEnabled(c))
+		if !page.Continued && redirectBangSearch(c, page.Query) {
+			return
+		}
+		const pageSize = 20
+		query := &indexer.Query{Text: page.Query, Highlight: "HTML", Limit: pageSize, PageKey: pageKey, Sort: page.Sort}
+		results, err := searchIndex(c.Indexer, query, c.effectiveRules(), c.UserID)
+		if err == nil && historyEnabled(c) {
+			err = addPriorityHistory(results, c.UserID, page.Query)
+		}
 		switch {
 		case errors.Is(err, querybuilder.ErrInvalidQuery):
 			page.Error = err.Error()
@@ -635,6 +662,20 @@ func serveBasicSearch(c *webContext, stylesheets []string) {
 			serve500(c)
 			return
 		default:
+			if page.Continued {
+				// Priority URLs were shown on the first page and already removed from the indexed hits.
+				results.History = nil
+			} else if c.Config.App.RedirectOnNoResults && len(results.Documents) == 0 && len(results.History) == 0 {
+				redirectExternalSearch(c, page.Query)
+				return
+			}
+			if results.PageKey != "" {
+				next := url.Values{"q": {page.Query}, "page_key": {results.PageKey}}
+				if page.Sort != "" {
+					next.Set("sort", page.Sort)
+				}
+				page.NextPage = page.Action + "?" + next.Encode()
+			}
 			page.Results = results
 		}
 	}
@@ -770,32 +811,14 @@ func doSearch(idx *indexer.Indexer, query *indexer.Query, rules *config.Rules, u
 		return nil, err
 	}
 	if includeHistory {
-		hr, err := model.GetURLsByQuery(userID, oq)
-		if err == nil && len(hr) > 0 {
-			res.History = hr
-			priorityByURL := make(map[string]*model.URLCount, len(hr))
-			for _, h := range hr {
-				priorityByURL[h.URL] = h
+		// API searches still return indexed matches when optional history is unavailable.
+		_ = addPriorityHistory(res, userID, oq)
+		for _, h := range res.History {
+			if h.DocID != "" {
+				continue
 			}
-			filtered := res.Documents[:0]
-			for _, d := range res.Documents {
-				if h, ok := priorityByURL[d.URL]; ok {
-					if h.Text == "" {
-						h.Text = d.Text
-					}
-					populatePriorityResultDetails(h, d)
-					continue
-				}
-				filtered = append(filtered, d)
-			}
-			res.Documents = filtered
-			for _, h := range hr {
-				if h.DocID != "" {
-					continue
-				}
-				if d := idx.GetByURLAndUser(h.URL, userID); d != nil {
-					populatePriorityResultDetails(h, d)
-				}
+			if d := idx.GetByURLAndUser(h.URL, userID); d != nil {
+				populatePriorityResultDetails(h, d)
 			}
 		}
 		if oq != "" {
@@ -804,6 +827,31 @@ func doSearch(idx *indexer.Indexer, query *indexer.Query, rules *config.Rules, u
 	}
 	res.SearchDuration = formatSearchDuration(time.Since(start))
 	return res, nil
+}
+
+func addPriorityHistory(res *indexer.Results, userID uint, text string) error {
+	history, err := model.GetURLsByQuery(userID, text)
+	if err != nil || len(history) == 0 {
+		return err
+	}
+	res.History = history
+	priorityByURL := make(map[string]*model.URLCount, len(history))
+	for _, h := range history {
+		priorityByURL[h.URL] = h
+	}
+	filtered := res.Documents[:0]
+	for _, d := range res.Documents {
+		if h, ok := priorityByURL[d.URL]; ok {
+			if h.Text == "" {
+				h.Text = d.Text
+			}
+			populatePriorityResultDetails(h, d)
+			continue
+		}
+		filtered = append(filtered, d)
+	}
+	res.Documents = filtered
+	return nil
 }
 
 func populatePriorityResultDetails(h *model.URLCount, d *document.Document) {
