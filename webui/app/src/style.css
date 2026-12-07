@@ -16,6 +16,49 @@
 @source '../../components/src';
 @import '../../components/src/colors.css';
 
+@layer components {
+  .basic-search {
+    @apply mx-auto w-full max-w-3xl min-w-0 space-y-6 px-4 py-8;
+
+    h1 {
+      @apply font-outfit text-4xl font-black tracking-tight;
+    }
+
+    label {
+      @apply font-space mb-1 block text-sm font-semibold;
+    }
+
+    form > div {
+      @apply flex gap-2;
+    }
+
+    input {
+      @apply border-brutal-border bg-card-surface min-w-0 flex-1 border-2 px-3 py-2;
+    }
+
+    button {
+      @apply border-brutal-border bg-primary text-primary-foreground cursor-pointer border-2 px-4 py-2 font-semibold;
+    }
+
+    li {
+      @apply border-border-brand border-t py-4 break-words;
+    }
+
+    h2 {
+      @apply font-outfit text-xl leading-tight font-semibold;
+    }
+
+    small,
+    li p {
+      @apply text-text-brand-secondary mt-1 block text-sm;
+    }
+
+    [role='alert'] {
+      @apply text-nogon-rose;
+    }
+  }
+}
+
 @layer base {
   * {
     box-sizing: inherit;

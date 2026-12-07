@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,6 +144,49 @@ func TestBasicSearchFormFindsIndexedDocument(t *testing.T) {
 	}
 	if results.Find(`a[href="`+otherURL+`"]`).Length() != 0 {
 		t.Errorf("search for tide returned unrelated document %s", otherURL)
+	}
+}
+
+func TestBasicSearchLoadsAppStylesheetsWithoutJavaScript(t *testing.T) {
+	cfg := testutil.Config(t)
+	idx := newServerTestIndexer(t, cfg)
+	previousFiles := staticTextFiles
+	t.Cleanup(func() { staticTextFiles = previousFiles })
+
+	for _, prefix := range []string{"", "/nogon"} {
+		if err := cfg.UpdateBaseURL("http://example.test" + prefix); err != nil {
+			t.Fatal(err)
+		}
+		staticTextFiles = make(map[string][]byte)
+		if err := parseStaticFiles(prefix); err != nil {
+			t.Fatal(err)
+		}
+		handler := registerEndpoints(cfg, idx)
+		stylesheets := func(path string) []string {
+			t.Helper()
+			rec := testutil.ServeHTTP(t, handler, http.MethodGet, prefix+path, nil, nil)
+			doc, err := goquery.NewDocumentFromReader(rec.Body)
+			if err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("GET %s%s: status %d, parse error %v", prefix, path, rec.Code, err)
+			}
+			if path == "/basic" && doc.Find("script, link[rel~=modulepreload]").Length() > 0 {
+				t.Error("basic search loads application scripts")
+			}
+			return doc.Find("head link[rel~=stylesheet][href]").Map(func(_ int, s *goquery.Selection) string {
+				return s.AttrOr("href", "")
+			})
+		}
+		want := stylesheets("/")
+		got := stylesheets("/basic")
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Fatalf("basic search stylesheets at %q = %v, want the app stylesheets %v", prefix, got, want)
+		}
+		for _, href := range got {
+			rec := testutil.ServeHTTP(t, handler, http.MethodGet, href, nil, nil)
+			if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/css") {
+				t.Errorf("GET %s: status %d, Content-Type %q, want CSS", href, rec.Code, rec.Header().Get("Content-Type"))
+			}
+		}
 	}
 }
 

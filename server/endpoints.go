@@ -40,6 +40,7 @@ import (
 	"github.com/asciimoo/nogon/server/types"
 	"github.com/asciimoo/nogon/server/vectorstore"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/gorilla/websocket"
 	"github.com/rs/zerolog/log"
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -109,7 +110,10 @@ func (reloader *configReloader) registerEndpoints(idx *indexer.Indexer) http.Han
 	mux.HandleFunc("GET /static/", createHandler(cfg, idx, serveStatic, reloader))
 	mux.HandleFunc("GET /favicon.ico", createHandler(cfg, idx, serveFavicon, reloader))
 	mux.HandleFunc("GET /opensearch.xml", createHandler(cfg, idx, serveOpensearch, reloader))
-	mux.HandleFunc("GET /basic", createHandler(cfg, idx, serveBasicSearch, reloader))
+	stylesheets := appStylesheets(staticTextFiles["index.html"])
+	mux.HandleFunc("GET /basic", createHandler(cfg, idx, func(c *webContext) {
+		serveBasicSearch(c, stylesheets)
+	}, reloader))
 	mux.HandleFunc("GET /", createHandler(cfg, idx, serveSPA, reloader))
 	// If base_url contains a path prefix, require it for application routes.
 	appHandler := withExtensionCORS(http.Handler(mux))
@@ -541,6 +545,17 @@ func parseSearchQueryParams(r *http.Request) (*indexer.Query, error) {
 	return query, nil
 }
 
+// The built app shell lists the versioned stylesheet URLs in cascade order.
+func appStylesheets(shell []byte) []string {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(shell))
+	if err != nil {
+		return nil
+	}
+	return doc.Find("head link[rel~=stylesheet][href]").Map(func(_ int, link *goquery.Selection) string {
+		return link.AttrOr("href", "")
+	})
+}
+
 var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap{
 	"excerpt": sanitizer.SanitizeText,
 	"webURL": func(raw string) bool {
@@ -553,18 +568,21 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{or .Title "Search"}}</title>
+  {{range .Stylesheets}}<link rel="stylesheet" href="{{.}}">{{end}}
 </head>
 <body>
-<main>
+<main class="basic-search">
 {{if .Title}}
 <h1>{{.Title}}</h1>
 {{end}}
 <form method="get" action="{{.Action}}">
   <label for="query">Search</label>
-  <input type="search" id="query" name="q" value="{{.Query}}">
-  <button type="submit">Search</button>
+  <div>
+    <input type="search" id="query" name="q" value="{{.Query}}">
+    <button type="submit">Search</button>
+  </div>
 </form>
-{{with .Error}}<p>{{.}}</p>{{end}}
+{{with .Error}}<p role="alert">{{.}}</p>{{end}}
 {{with .Results}}
   {{if or .History .Documents}}
   <ol>
@@ -578,13 +596,13 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
 </html>
 {{define "result"}}
 <li>
-  {{if webURL .URL}}<a href="{{.URL}}">{{or .Title .URL}}</a>{{else}}{{or .Title .URL}}{{end}}
+  <h2>{{if webURL .URL}}<a href="{{.URL}}">{{or .Title .URL}}</a>{{else}}{{or .Title .URL}}{{end}}</h2>
   {{if .Title}}<small>{{.URL}}</small>{{end}}
   {{with .Text}}<p>{{excerpt .}}</p>{{end}}
 </li>
 {{end}}`))
 
-func serveBasicSearch(c *webContext) {
+func serveBasicSearch(c *webContext, stylesheets []string) {
 	c.Response.Header().Set("Cache-Control", webUIDocumentCacheControl)
 	c.Response.Header().Set("Referrer-Policy", "no-referrer")
 	if !c.Config.App.Public && !c.Authenticated {
@@ -592,15 +610,17 @@ func serveBasicSearch(c *webContext) {
 		return
 	}
 	page := struct {
-		Title   string
-		Action  string
-		Query   string
-		Error   string
-		Results *indexer.Results
+		Stylesheets []string
+		Title       string
+		Action      string
+		Query       string
+		Error       string
+		Results     *indexer.Results
 	}{
-		Title:  c.Config.App.Title,
-		Action: c.Config.BasePathPrefix() + "/basic",
-		Query:  c.Request.URL.Query().Get("q"),
+		Stylesheets: stylesheets,
+		Title:       c.Config.App.Title,
+		Action:      c.Config.BasePathPrefix() + "/basic",
+		Query:       c.Request.URL.Query().Get("q"),
 	}
 	status := http.StatusOK
 	if strings.TrimSpace(page.Query) != "" {
