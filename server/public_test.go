@@ -146,6 +146,143 @@ func TestBasicSearchFormFindsIndexedDocument(t *testing.T) {
 	}
 }
 
+func TestBasicSearchRequiresSignInOnPrivateInstances(t *testing.T) {
+	cfg, handler := newTokenTestServer(t, false)
+	if err := model.UpdateHistory(0, "almanac", "https://example.com/private", "Private notes"); err != nil {
+		t.Fatal(err)
+	}
+	rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=almanac", nil, nil)
+	destination, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil || rec.Code != http.StatusFound || destination.Path != "/auth" || destination.IsAbs() || destination.Host != "" {
+		t.Fatalf("private search returned status %d and Location %q, want local sign in", rec.Code, rec.Header().Get("Location"))
+	}
+	if strings.Contains(rec.Body.String(), "Private notes") {
+		t.Fatal("private search disclosed a result before sign in")
+	}
+	rec = testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=almanac", nil, map[string]string{"Authorization": "Bearer " + cfg.App.AccessToken})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Private notes") {
+		t.Fatalf("authenticated search: status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestBasicSearchUsesReaderScopeAndAliases(t *testing.T) {
+	_, handler, idx, admin := newUserDeletionTestServer(t)
+	bob := testutil.CreateUser(t, "bob")
+	if err := model.SaveUserRules(admin.ID, &config.Rules{Aliases: config.Aliases{"shelf": "title:almanac"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range []*document.Document{
+		{URL: "https://example.com/global", Title: "Town almanac"},
+		{URL: "https://example.com/coast", Title: "Coastal almanac", UserID: admin.ID},
+		{URL: "https://example.com/bob", Title: "Canal almanac", UserID: bob.ID},
+		{URL: "https://example.com/cookbook", Title: "Cookbook", Text: "An almanac of soups"},
+	} {
+		doc.Processed = true
+		if err := idx.Add(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const historyURL = "https://example.com/previously-opened"
+	if err := model.UpdateHistory(0, "title:almanac", historyURL, "Private history"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query, token string
+		visible      []string
+		hidden       []string
+	}{
+		{"title:almanac", "", []string{"Town almanac"}, []string{"Coastal almanac", "Canal almanac", "Cookbook", "Private history", historyURL}},
+		{"shelf", admin.Token, []string{"Town almanac", "Coastal almanac"}, []string{"Canal almanac", "Cookbook"}},
+		{"title:almanac", bob.Token, []string{"Town almanac", "Canal almanac"}, []string{"Coastal almanac", "Cookbook", "Private history", historyURL}},
+	} {
+		headers := map[string]string{}
+		if tc.token != "" {
+			headers["Authorization"] = "Bearer " + tc.token
+		}
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q="+url.QueryEscape(tc.query), nil, headers)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("search for %q: status %d", tc.query, rec.Code)
+		}
+		page, err := goquery.NewDocumentFromReader(rec.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := page.Find("form input[name=q]").AttrOr("value", ""); got != tc.query {
+			t.Errorf("editable query = %q, want %q", got, tc.query)
+		}
+		for _, title := range tc.visible {
+			if !strings.Contains(page.Find("a").Text(), title) {
+				t.Errorf("search for %q missing %q", tc.query, title)
+			}
+		}
+		for _, hidden := range tc.hidden {
+			if strings.Contains(page.Text(), hidden) {
+				t.Errorf("search for %q exposed %q", tc.query, hidden)
+			}
+		}
+	}
+}
+
+func TestBasicSearchDisplaysExcerptsAndFilePathsAsText(t *testing.T) {
+	cfg, handler, idx, _ := newUserDeletionTestServer(t)
+	const passage = "tides at <em>Port & Pier</em>."
+	for _, doc := range []*document.Document{
+		{URL: "http://example.com/log", Title: "Captain's <em>log</em>"},
+		{URL: "file:///archive/harbor.txt", Title: "Harbor log", Type: document.Local},
+		{URL: "remote-file://boat/log.txt", Title: "Ship log", Type: document.RemoteFile},
+	} {
+		doc.Text = "Recorded " + passage + strings.Repeat(" More observations.", cfg.App.SnippetLength) + " End of the archive."
+		doc.Processed = true
+		if err := idx.AddDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=tides", nil, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("basic search: status %d, headers %v", rec.Code, rec.Header())
+	}
+	page, err := goquery.NewDocumentFromReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links := page.Find("a[href]"); links.Length() != 1 || links.AttrOr("href", "") != "http://example.com/log" || links.Text() != "Captain's <em>log</em>" {
+		t.Errorf("expected a single HTTP result link with the literal indexed title, got %q", links.Text())
+	}
+	text := page.Find("body").Text()
+	for _, want := range []string{"Harbor log", "file:///archive/harbor.txt", "Ship log", "remote-file://boat/log.txt"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing file detail %q", want)
+		}
+	}
+	if strings.Count(text, passage) != 3 || strings.Contains(text, "End of the archive.") || page.Find("em, mark").Length() != 0 {
+		t.Errorf("expected a short plain text excerpt including the literal markup for each result, got %.1200q", text)
+	}
+}
+
+func TestBasicSearchEmptyAndInvalidQueries(t *testing.T) {
+	_, handler := newPublicTokenTestServer(t)
+	for _, tc := range []struct {
+		query   string
+		status  int
+		message string
+	}{
+		{"unmatched", http.StatusOK, "No results"},
+		{`title:"unfinished`, http.StatusBadRequest, "at character"},
+	} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q="+url.QueryEscape(tc.query), nil, nil)
+		page, err := goquery.NewDocumentFromReader(rec.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tc.status || !strings.Contains(page.Text(), tc.message) {
+			t.Errorf("search for %q: status %d, want %d with message containing %q", tc.query, rec.Code, tc.status, tc.message)
+		}
+		if got := page.Find("form input[name=q]").AttrOr("value", ""); got != tc.query {
+			t.Errorf("editable query = %q, want %q", got, tc.query)
+		}
+	}
+}
+
 func TestPublicModeConfigResponse(t *testing.T) {
 	cfg, handler := newPublicTokenTestServer(t)
 	cfg.App.ColorScheme = "dark"

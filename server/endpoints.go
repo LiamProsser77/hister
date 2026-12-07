@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"html/template"
 	"io"
 	iofs "io/fs"
 	"mime"
@@ -34,6 +35,7 @@ import (
 	"github.com/asciimoo/nogon/server/indexer/querybuilder"
 	"github.com/asciimoo/nogon/server/indexer/searchschema"
 	"github.com/asciimoo/nogon/server/model"
+	"github.com/asciimoo/nogon/server/sanitizer"
 	"github.com/asciimoo/nogon/server/timeline"
 	"github.com/asciimoo/nogon/server/types"
 	"github.com/asciimoo/nogon/server/vectorstore"
@@ -104,10 +106,10 @@ func (reloader *configReloader) registerEndpoints(idx *indexer.Indexer) http.Han
 	if cfg.App.Profiler {
 		registerDebugEndpoints(mux, cfg, idx, reloader)
 	}
-	// SPA catch-all: serve index.html for any path not matched above
 	mux.HandleFunc("GET /static/", createHandler(cfg, idx, serveStatic, reloader))
 	mux.HandleFunc("GET /favicon.ico", createHandler(cfg, idx, serveFavicon, reloader))
 	mux.HandleFunc("GET /opensearch.xml", createHandler(cfg, idx, serveOpensearch, reloader))
+	mux.HandleFunc("GET /basic", createHandler(cfg, idx, serveBasicSearch, reloader))
 	mux.HandleFunc("GET /", createHandler(cfg, idx, serveSPA, reloader))
 	// If base_url contains a path prefix, require it for application routes.
 	appHandler := withExtensionCORS(http.Handler(mux))
@@ -537,6 +539,90 @@ func parseSearchQueryParams(r *http.Request) (*indexer.Query, error) {
 		}
 	}
 	return query, nil
+}
+
+var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap{
+	"excerpt": sanitizer.SanitizeText,
+	"webURL": func(raw string) bool {
+		u, err := url.Parse(raw)
+		return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+	},
+}).Parse(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{or .Title "Search"}}</title>
+</head>
+<body>
+<main>
+{{if .Title}}
+<h1>{{.Title}}</h1>
+{{end}}
+<form method="get" action="{{.Action}}">
+  <label for="query">Search</label>
+  <input type="search" id="query" name="q" value="{{.Query}}">
+  <button type="submit">Search</button>
+</form>
+{{with .Error}}<p>{{.}}</p>{{end}}
+{{with .Results}}
+  {{if or .History .Documents}}
+  <ol>
+    {{range .History}}{{template "result" .}}{{end}}
+    {{range .Documents}}{{template "result" .}}{{end}}
+  </ol>
+  {{else}}<p>No results found.</p>{{end}}
+{{end}}
+</main>
+</body>
+</html>
+{{define "result"}}
+<li>
+  {{if webURL .URL}}<a href="{{.URL}}">{{or .Title .URL}}</a>{{else}}{{or .Title .URL}}{{end}}
+  {{if .Title}}<small>{{.URL}}</small>{{end}}
+  {{with .Text}}<p>{{excerpt .}}</p>{{end}}
+</li>
+{{end}}`))
+
+func serveBasicSearch(c *webContext) {
+	c.Response.Header().Set("Cache-Control", webUIDocumentCacheControl)
+	c.Response.Header().Set("Referrer-Policy", "no-referrer")
+	if !c.Config.App.Public && !c.Authenticated {
+		c.Redirect(c.Config.BasePathPrefix() + "/auth")
+		return
+	}
+	page := struct {
+		Title   string
+		Action  string
+		Query   string
+		Error   string
+		Results *indexer.Results
+	}{
+		Title:  c.Config.App.Title,
+		Action: c.Config.BasePathPrefix() + "/basic",
+		Query:  c.Request.URL.Query().Get("q"),
+	}
+	status := http.StatusOK
+	if strings.TrimSpace(page.Query) != "" {
+		query := &indexer.Query{Text: page.Query, Highlight: "HTML"}
+		results, err := doSearch(c.Indexer, query, c.effectiveRules(), c.UserID, historyEnabled(c))
+		switch {
+		case errors.Is(err, querybuilder.ErrInvalidQuery):
+			page.Error = err.Error()
+			status = http.StatusBadRequest
+		case err != nil:
+			log.Error().Err(err).Msg("basic search error")
+			serve500(c)
+			return
+		default:
+			page.Results = results
+		}
+	}
+	c.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	c.Response.WriteHeader(status)
+	if err := basicSearchPage.Execute(c.Response, page); err != nil {
+		log.Warn().Err(err).Msg("failed to write basic search page")
+	}
 }
 
 // serveSearchHTTP executes a single search and writes a JSON response.
