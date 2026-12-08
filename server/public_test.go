@@ -211,6 +211,26 @@ func TestHomeSearchBeforeJavaScript(t *testing.T) {
 	}
 }
 
+func TestBasicPagesExplainJavaScriptRequirement(t *testing.T) {
+	_, handler := newPublicTokenTestServer(t)
+	previousFiles := staticTextFiles
+	staticTextFiles = make(map[string][]byte)
+	t.Cleanup(func() { staticTextFiles = previousFiles })
+	if err := parseStaticFiles(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/basic", "/basic/login"} {
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, path, nil, nil)
+		doc, err := goquery.NewDocumentFromReader(rec.Body)
+		if err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status %d, parse error %v", path, rec.Code, err)
+		}
+		if !strings.Contains(doc.Find("main").Text(), "The full Nogon interface requires JavaScript.") {
+			t.Errorf("GET %s is missing the JavaScript notice", path)
+		}
+	}
+}
+
 func TestBasicSearchLoadsAppStylesheetsWithoutJavaScript(t *testing.T) {
 	cfg := testutil.Config(t)
 	idx := newServerTestIndexer(t, cfg)

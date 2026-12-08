@@ -596,6 +596,8 @@ func appStylesheets(shell []byte) []string {
 	})
 }
 
+const basicInterfaceNotice = `<p><small>The full Nogon interface requires JavaScript.</small></p>`
+
 var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap{
 	"excerpt": sanitizer.SanitizeText,
 	"webURL": func(raw string) bool {
@@ -638,6 +640,7 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
     <button type="submit">Search</button>
   </div>
 </form>
+` + basicInterfaceNotice + `
 {{end}}
 {{define "home"}}
 <main class="basic-search" id="basic-search" data-sveltekit-reload>
@@ -713,6 +716,7 @@ var basicLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
   </form>
   {{end}}
   {{range $label, $href := .Providers}}<p><a href="{{$href}}">Sign in with {{$label}}</a></p>{{end}}
+  ` + basicInterfaceNotice + `
 </main>
 </body>
 </html>`))
