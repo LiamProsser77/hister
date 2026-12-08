@@ -1589,15 +1589,14 @@
   $effect(() => {
     // Read the query synchronously so each edit restarts the URL debounce.
     const url = buildSearchUrl();
-    if (previewState.skipUrl || previewState.fullscreen) return;
+    if (!config.wsUrl || previewState.skipUrl || previewState.fullscreen) return;
     if (url === window.location.pathname + window.location.search + window.location.hash) return;
     debouncedURLUpdate.schedule();
     return debouncedURLUpdate.cancel;
   });
   $effect.pre(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const q = queryFromSearchParams(urlParams);
-    if (q) query = q;
+    const q = new URLSearchParams(window.location.search).get('q') ?? '';
+    query = q;
     lastPushedEmpty = !q;
   });
 
@@ -1639,7 +1638,26 @@
         const choices = visibleTips();
         currentTip = choices[Math.floor(Math.random() * choices.length)];
       }
-      inputEl?.focus();
+      const fallback = document.getElementById('basic-search');
+      const field = fallback?.querySelector<HTMLInputElement>('input[name=q]');
+      const params = new URLSearchParams(window.location.search);
+      params.set('q', field?.value ?? query);
+      query = queryFromSearchParams(params);
+      // Changing the query can switch from the home input to the results input.
+      await tick();
+      if (inputEl) {
+        const keepSelection =
+          field && (field === document.activeElement || field.value !== field.defaultValue);
+        fallback?.remove();
+        inputEl.focus();
+        if (keepSelection && field.selectionStart !== null && field.selectionEnd !== null) {
+          inputEl.setSelectionRange(
+            field.selectionStart,
+            field.selectionEnd,
+            field.selectionDirection ?? 'none',
+          );
+        }
+      }
       connect();
       keyHandler = new KeyHandler(config.hotkeys, hotkeyActions);
       loadHomeStats();

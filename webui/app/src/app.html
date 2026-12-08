@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <title>Nogon</title>
+    <!--nogon-basic-redirect-->
     <script>
       // Theme and navigation code use Web Storage while their modules are loading.
       // When the browser denies access, keep their state in this document only.
@@ -51,6 +52,7 @@
     %sveltekit.head%
   </head>
   <body>
-    <div style="display: contents">%sveltekit.body%</div>
+    <!--nogon-basic-search-->
+    <div id="nogon-app">%sveltekit.body%</div>
   </body>
 </html>

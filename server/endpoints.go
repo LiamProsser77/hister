@@ -210,6 +210,30 @@ func serveIndex(c *webContext) {
 		serve500(c)
 		return
 	}
+	if c.Request.URL.Path == "/" {
+		params := c.Request.URL.Query()
+		form := newBasicSearchForm(c, params)
+		var resultsURL string
+		var fragment bytes.Buffer
+		if strings.TrimSpace(form.Query) != "" {
+			resultsURL = basicSearchURL(c.Config.BasePathPrefix(), params)
+			if err := basicSearchPage.ExecuteTemplate(&fragment, "refresh", resultsURL); err != nil {
+				serve500(c)
+				return
+			}
+			content = bytes.Replace(content, []byte("<!--nogon-basic-redirect-->"), fragment.Bytes(), 1)
+			fragment.Reset()
+		}
+		page := struct {
+			basicSearchForm
+			ResultsURL string
+		}{form, resultsURL}
+		if err := basicSearchPage.ExecuteTemplate(&fragment, "home", page); err != nil {
+			serve500(c)
+			return
+		}
+		content = bytes.Replace(content, []byte("<!--nogon-basic-search-->"), fragment.Bytes(), 1)
+	}
 	c.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	c.Response.Header().Set("Content-Security-Policy", fmt.Sprintf("script-src 'strict-dynamic' 'nonce-%s'", c.nonce))
 	if _, err := c.Response.Write(bytes.ReplaceAll(content, []byte("<script>"), fmt.Appendf(nil, `<script nonce="%s">`, c.nonce))); err != nil {
@@ -273,6 +297,10 @@ func serveSPA(c *webContext) {
 		return
 	}
 
+	if path != "" {
+		serveIndex(c)
+		return
+	}
 	q := c.Request.URL.Query().Get("q")
 	if redirectBangSearch(c, q) {
 		return
@@ -584,17 +612,7 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
 </head>
 <body>
 <main class="basic-search">
-{{if .Title}}
-<h1>{{.Title}}</h1>
-{{end}}
-<form method="get" action="{{.Action}}">
-  <label for="query">Search</label>
-  {{with .Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}
-  <div>
-    <input type="search" id="query" name="q" value="{{.Query}}">
-    <button type="submit">Search</button>
-  </div>
-</form>
+{{template "form" .}}
 {{with .Error}}<p role="alert">{{.}}</p>{{end}}
 {{with .Results}}
   {{if or .History .Documents}}
@@ -610,6 +628,24 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
 </main>
 </body>
 </html>
+{{define "form"}}
+{{with .Title}}<h1>{{.}}</h1>{{end}}
+<form method="get" action="{{.Action}}">
+  <label for="query">Search</label>
+  {{with .Sort}}<input type="hidden" name="sort" value="{{.}}">{{end}}
+  <div>
+    <input type="search" id="query" name="q" value="{{.Query}}">
+    <button type="submit">Search</button>
+  </div>
+</form>
+{{end}}
+{{define "home"}}
+<main class="basic-search" id="basic-search" data-sveltekit-reload>
+  {{template "form" .}}
+  {{with .ResultsURL}}<p><a href="{{.}}">View search results</a></p>{{end}}
+</main>
+{{end}}
+{{define "refresh"}}<noscript><meta http-equiv="refresh" content="0; url={{.}}"></noscript>{{end}}
 {{define "result"}}
 <li>
   <h2>{{if webURL .URL}}<a href="{{.URL}}">{{or .Title .URL}}</a>{{else}}{{or .Title .URL}}{{end}}</h2>
@@ -628,6 +664,24 @@ func basicSearchURL(prefix string, params url.Values) string {
 	}
 	u.RawQuery = query.Encode()
 	return u.String()
+}
+
+type basicSearchForm struct {
+	Title, Action, Query, Sort string
+}
+
+func newBasicSearchForm(c *webContext, params url.Values) basicSearchForm {
+	form := basicSearchForm{
+		Title:  c.Config.App.Title,
+		Action: c.Config.BasePathPrefix() + "/basic",
+		Query:  params.Get("q"),
+	}
+	if sort := params.Get("sort"); sort != "" {
+		if _, ok := searchschema.LookupSort(sort); ok {
+			form.Sort = sort
+		}
+	}
+	return form
 }
 
 var basicLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -753,26 +807,16 @@ func serveBasicSearch(c *webContext, stylesheets []string) {
 	}
 	pageKey := params.Get("page_key")
 	page := struct {
+		basicSearchForm
 		Stylesheets []string
-		Title       string
-		Action      string
-		Query       string
-		Sort        string
 		Continued   bool
 		NextPage    string
 		Error       string
 		Results     *indexer.Results
 	}{
-		Stylesheets: stylesheets,
-		Title:       c.Config.App.Title,
-		Action:      c.Config.BasePathPrefix() + "/basic",
-		Query:       params.Get("q"),
-		Continued:   pageKey != "",
-	}
-	if sort := params.Get("sort"); sort != "" {
-		if _, ok := searchschema.LookupSort(sort); ok {
-			page.Sort = sort
-		}
+		basicSearchForm: newBasicSearchForm(c, params),
+		Stylesheets:     stylesheets,
+		Continued:       pageKey != "",
 	}
 	status := http.StatusOK
 	if strings.TrimSpace(page.Query) != "" {

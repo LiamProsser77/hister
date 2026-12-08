@@ -17,6 +17,14 @@
 @import '../../components/src/colors.css';
 
 @layer components {
+  #nogon-app {
+    display: contents;
+  }
+
+  #basic-search + #nogon-app {
+    display: none;
+  }
+
   .basic-search {
     @apply mx-auto w-full max-w-3xl min-w-0 space-y-6 px-4 py-8;
 

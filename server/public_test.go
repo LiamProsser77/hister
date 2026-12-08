@@ -147,6 +147,70 @@ func TestBasicSearchFormFindsIndexedDocument(t *testing.T) {
 	}
 }
 
+func TestHomeSearchBeforeJavaScript(t *testing.T) {
+	cfg := testutil.Config(t)
+	cfg.App.RedirectOnNoResults = false
+	previousFiles := staticTextFiles
+	t.Cleanup(func() { staticTextFiles = previousFiles })
+
+	const query = `"tides & <currents>"`
+	for _, prefix := range []string{"", "/notes"} {
+		if err := cfg.UpdateBaseURL("http://example.test" + prefix); err != nil {
+			t.Fatal(err)
+		}
+		staticTextFiles = make(map[string][]byte)
+		if err := parseStaticFiles(prefix); err != nil {
+			t.Fatal(err)
+		}
+		handler := registerEndpoints(cfg, nil)
+		bookmark := url.Values{"q": {query}, "sort": {"-date"}, "page_key": {"next+page"}}.Encode()
+		for _, path := range []string{"/", "/?" + bookmark, "/history?" + bookmark, "/history?q=!!tides"} {
+			rec := testutil.ServeHTTP(t, handler, http.MethodGet, prefix+path, nil, nil)
+			root, err := html.ParseWithOptions(rec.Body, html.ParseOptionEnableScripting(false))
+			if err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("GET %s%s: status %d, parse error %v", prefix, path, rec.Code, err)
+			}
+			doc := goquery.NewDocumentFromNode(root)
+			scripts := doc.Find("script")
+			if scripts.Length() == 0 || doc.Find("head link[rel=search]").AttrOr("href", "") != "opensearch.xml" {
+				t.Fatalf("GET %s%s lost the app bootstrap or OpenSearch link", prefix, path)
+			}
+			scripts.Each(func(_ int, script *goquery.Selection) {
+				nonce := script.AttrOr("nonce", "")
+				if nonce == "" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "'nonce-"+nonce+"'") {
+					t.Errorf("GET %s%s: script without a matching CSP nonce", prefix, path)
+				}
+			})
+			form := doc.Find("form[method=get]")
+			refresh := doc.Find("head noscript meta[http-equiv=refresh]")
+			links := doc.Find("body a[href^='" + prefix + "/basic?']")
+			if strings.HasPrefix(path, "/history") {
+				if form.Length()+refresh.Length()+links.Length() != 0 {
+					t.Errorf("GET %s%s contains a search handoff", prefix, path)
+				}
+				continue
+			}
+			field := form.Find("input[name=q]")
+			if form.AttrOr("action", "") != prefix+"/basic" || field.Length() != 1 || form.Find("button[type=submit]").Length() != 1 {
+				t.Fatalf("GET %s%s has no usable basic search form", prefix, path)
+			}
+			if path == "/" {
+				if field.AttrOr("value", "") != "" || refresh.Length()+links.Length() != 0 {
+					t.Errorf("empty home search at %q redirects or contains a previous query", prefix)
+				}
+				continue
+			}
+			want := prefix + "/basic?" + bookmark
+			if refresh.AttrOr("content", "") != "0; url="+want || links.AttrOr("href", "") != want {
+				t.Errorf("bookmark at %q: refresh %q and link %q must lead to %q", prefix, refresh.AttrOr("content", ""), links.AttrOr("href", ""), want)
+			}
+			if field.AttrOr("value", "") != query || form.Find("input[name=sort]").AttrOr("value", "") != "-date" || form.Find("input[name=page_key]").Length() != 0 {
+				t.Errorf("bookmark at %q has an incorrect editable search form", prefix)
+			}
+		}
+	}
+}
+
 func TestBasicSearchLoadsAppStylesheetsWithoutJavaScript(t *testing.T) {
 	cfg := testutil.Config(t)
 	idx := newServerTestIndexer(t, cfg)
