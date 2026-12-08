@@ -386,10 +386,10 @@ export class SettingsError extends Error {
   }
 }
 
-export async function settingsRequest<T>(
-  operation = '',
+async function fetchSettingsResponse(
+  operation: string,
   draft?: SettingsDraft | SettingsCompletion,
-): Promise<T> {
+) {
   const response = await apiFetch(`/settings${operation}`, {
     redirectOnForbidden: false,
     cache: 'no-store',
@@ -405,12 +405,42 @@ export async function settingsRequest<T>(
   if (!response.ok) {
     throw new SettingsError(
       response.status,
-      body.code ?? '',
-      body.error ?? 'Could not complete the settings request.',
-      body.errors ?? [],
+      body?.code ?? '',
+      body?.error ?? 'Could not complete the settings request.',
+      body?.errors ?? [],
     );
   }
+  return { status: response.status, body };
+}
+
+export async function settingsRequest<T>(
+  operation = '',
+  draft?: SettingsDraft | SettingsCompletion,
+): Promise<T> {
+  const { body } = await fetchSettingsResponse(operation, draft);
   return body as T;
+}
+
+export async function applySettings(
+  draft: SettingsDraft,
+  review?: SettingsReview,
+): Promise<PendingAccess | null> {
+  const { status, body } = await fetchSettingsResponse(
+    '/apply',
+    review ? { ...draft, acknowledgment: review.acknowledgment } : draft,
+  );
+  if (status === 200 && body?.saved === true && review?.mode !== 'access') return null;
+  if (
+    status === 202 &&
+    typeof body?.revision === 'string' &&
+    body.revision.trim() &&
+    typeof body.deadline === 'string' &&
+    Number.isFinite(Date.parse(body.deadline)) &&
+    typeof body.destination_url === 'string' &&
+    body.destination_url.trim()
+  )
+    return body;
+  throw new Error('Unconfirmed settings save');
 }
 
 export async function readSettingsReview(

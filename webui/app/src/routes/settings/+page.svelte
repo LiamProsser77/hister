@@ -17,6 +17,7 @@
   import SettingsField from '#lib/components/SettingsField.svelte';
   import SettingsAccess from '#lib/components/SettingsAccess.svelte';
   import {
+    applySettings,
     categoryLabels,
     choiceLabel,
     findSettings,
@@ -635,13 +636,10 @@
         return;
       }
       showActivity('applying', uninterrupted ? 'Applying settings…' : undefined);
-      const result = await settingsRequest<PendingAccess | { saved: boolean }>(
-        '/apply',
-        accepted ? { ...accepted.draft, acknowledgment: accepted.acknowledgment } : draft,
-      );
-      if ('deadline' in result) {
-        if (result.confirmation_token && !destroyed) accessChangeInitiator.set($publicConfig);
-        startAccess({ destination: result.destination_url, initial: result });
+      const pending = await applySettings(draft, accepted);
+      if (pending) {
+        if (pending.confirmation_token && !destroyed) accessChangeInitiator.set($publicConfig);
+        startAccess({ destination: pending.destination_url, initial: pending });
         return;
       }
       clearDraft();
@@ -662,7 +660,7 @@
         startAccess({
           destination: accepted.destination_url ?? page.url.href,
           warning:
-            'The apply response was lost. Check the pending change at the reviewed address. Do not submit the draft again; unconfirmed changes roll back after two minutes.',
+            'Nogon could not confirm whether the access change was applied. Check the pending change at the reviewed address. Unconfirmed changes roll back after two minutes.',
         });
         return;
       }
@@ -683,7 +681,7 @@
             'Settings were saved, but active settings could not be refreshed. Refresh settings before making another change.';
         else if (!(error instanceof SettingsError))
           problem =
-            'The save response was lost. The change may have been applied. Refresh settings to check the active values before saving again.';
+            'Nogon could not confirm the save. The change may have been applied. Refresh settings to check the active values before saving again.';
         else problem += ' Refresh settings before saving again.';
         // Show the active values alongside the retained draft, without accepting
         // a new revision for another save until the owner explicitly reloads.
