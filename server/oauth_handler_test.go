@@ -18,6 +18,7 @@ import (
 	"github.com/asciimoo/nogon/server/model"
 	"github.com/asciimoo/nogon/server/testutil"
 
+	"github.com/PuerkitoBio/goquery"
 	"gopkg.in/yaml.v3"
 )
 
@@ -251,6 +252,40 @@ func assertOAuthFlowConsumed(t *testing.T, cookie *http.Cookie) {
 	}
 }
 
+func TestBasicLoginOffersConfiguredOAuthProviders(t *testing.T) {
+	cfg, handler := newOAuthTestServer(t)
+	const target = "/nogon/basic?page_key=abc%2Bdef&q=tide+tables"
+	path := "/nogon/basic/login?return_to=" + url.QueryEscape(target)
+	for _, only := range []bool{false, true} {
+		cfg.Server.OAuthOnly = only
+		rec := testutil.ServeHTTP(t, handler, http.MethodGet, path, nil, nil)
+		doc, err := goquery.NewDocumentFromReader(rec.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || (doc.Find("input[name=password]").Length() > 0) == only || doc.Find("input[name=token]").Length() > 0 {
+			t.Fatalf("incorrect login methods with oauth_only=%t", only)
+		}
+		for provider := range cfg.Server.OAuth {
+			link := doc.Find("a[href]").FilterFunction(func(_ int, a *goquery.Selection) bool {
+				u, err := url.Parse(a.AttrOr("href", ""))
+				return err == nil && !u.IsAbs() && u.Host == "" && u.Path == "/nogon/api/oauth" &&
+					u.Query().Get("provider") == provider && u.Query().Get("return_to") == target
+			})
+			if link.Length() != 1 {
+				t.Fatalf("missing %s login link to resume %q (oauth_only=%t)", provider, target, only)
+			}
+		}
+	}
+	testutil.CreateUser(t, "reader")
+	rec := testutil.ServeHTTP(t, handler, http.MethodPost, "/nogon/basic/login", strings.NewReader("username=reader&password=password123"), map[string]string{
+		"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("password login on OAuth only instance: status %d", rec.Code)
+	}
+}
+
 func TestOAuthReturnDestination(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
@@ -265,6 +300,7 @@ func TestOAuthReturnDestination(t *testing.T) {
 	}{
 		{"preview", "/nogon/preview?id=https%3A%2F%2Fexample.com%2Farticle#saved-section", "/preview?id=https%3A%2F%2Fexample.com%2Farticle#saved-section"},
 		{"search", "/nogon/?q=needle+label%3Aresearch#results", "/?q=needle+label%3Aresearch#results"},
+		{"basic search", "/nogon/basic?q=%22tides+%26+currents%22&sort=-date", "/basic?q=%22tides+%26+currents%22&sort=-date"},
 		{"rules", "/nogon/rules#aliases", "/rules#aliases"},
 		{"settings", "/nogon/settings#server", "/settings#server"},
 		{"personal settings", "/nogon/preferences?source=bookmark#search", "/preferences?source=bookmark#search"},

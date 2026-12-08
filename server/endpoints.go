@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -114,6 +115,9 @@ func (reloader *configReloader) registerEndpoints(idx *indexer.Indexer) http.Han
 	mux.HandleFunc("GET /basic", createHandler(cfg, idx, func(c *webContext) {
 		serveBasicSearch(c, stylesheets)
 	}, reloader))
+	login := func(c *webContext) { serveBasicLogin(c, stylesheets) }
+	mux.HandleFunc("GET /basic/login", createHandler(cfg, idx, login, reloader))
+	mux.HandleFunc("POST /basic/login", createHandler(cfg, idx, withRequestBodyLimit(withCSRF(login), nil), reloader))
 	mux.HandleFunc("GET /", createHandler(cfg, idx, serveSPA, reloader))
 	// If base_url contains a path prefix, require it for application routes.
 	appHandler := withExtensionCORS(http.Handler(mux))
@@ -331,22 +335,9 @@ func serveLogin(c *webContext) {
 		http.Error(c.Response, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
-	session, err := sessionStore.Get(c.Request, storeName)
-	if err != nil {
-		serve500(c)
-		return
+	if saveLoginSession(c, user) {
+		c.JSON(map[string]string{"username": user.Username})
 	}
-	if err := sessionStore.Rotate(session); err != nil {
-		serve500(c)
-		return
-	}
-	sessionStore.authenticateUser(session, user)
-	recordConfigurationLogin(c, session, "password")
-	if err := session.Save(c.Request, c.Response); err != nil {
-		serve500(c)
-		return
-	}
-	c.JSON(map[string]string{"username": user.Username})
 }
 
 func serveTokenLogin(c *webContext) {
@@ -356,26 +347,42 @@ func serveTokenLogin(c *webContext) {
 	if !decodeRequestJSON(c, &req) {
 		return
 	}
-	if c.Config.App.AccessToken == "" || req.Token != c.Config.App.AccessToken {
+	if !validLoginToken(c.Config, req.Token) {
 		http.Error(c.Response, "invalid token", http.StatusUnauthorized)
 		return
 	}
+	if saveLoginSession(c, nil) {
+		c.JSON(map[string]string{"status": "ok"})
+	}
+}
+
+func validLoginToken(cfg *config.Config, token string) bool {
+	return cfg.App.AccessToken != "" && cfg.App.AccessToken == token
+}
+
+// A nil user identifies a login with the instance access token.
+func saveLoginSession(c *webContext, user *model.User) bool {
 	session, err := sessionStore.Get(c.Request, storeName)
 	if err != nil {
 		serve500(c)
-		return
+		return false
 	}
 	if err := sessionStore.Rotate(session); err != nil {
 		serve500(c)
-		return
+		return false
 	}
-	sessionStore.authenticateToken(session, c.Config.App.AccessToken)
-	recordConfigurationLogin(c, session, "token")
+	if user != nil {
+		sessionStore.authenticateUser(session, user)
+		recordConfigurationLogin(c, session, "password")
+	} else {
+		sessionStore.authenticateToken(session, c.Config.App.AccessToken)
+		recordConfigurationLogin(c, session, "token")
+	}
 	if err := session.Save(c.Request, c.Response); err != nil {
 		serve500(c)
-		return
+		return false
 	}
-	c.JSON(map[string]string{"status": "ok"})
+	return true
 }
 
 func serveLogout(c *webContext) {
@@ -611,14 +618,139 @@ var basicSearchPage = template.Must(template.New("basic").Funcs(template.FuncMap
 </li>
 {{end}}`))
 
+func basicSearchURL(prefix string, params url.Values) string {
+	u := url.URL{Path: prefix + "/basic"}
+	query := url.Values{}
+	for _, key := range []string{"q", "sort", "page_key"} {
+		if value := params.Get(key); value != "" {
+			query.Set(key, value)
+		}
+	}
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+var basicLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in{{with .Title}} · {{.}}{{end}}</title>
+  {{range .Stylesheets}}<link rel="stylesheet" href="{{.}}">{{end}}
+</head>
+<body>
+<main class="basic-search">
+  <h1>Sign in</h1>
+  {{with .Error}}<p role="alert">{{.}}</p>{{end}}
+  {{if or .Password .Token}}
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    {{if .Password}}
+    <label for="username">Username</label>
+    <div><input id="username" name="username" autocomplete="username" required></div>
+    <label for="password">Password</label>
+    <div><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    {{else}}
+    <label for="token">Access token</label>
+    <div><input id="token" name="token" type="password" autocomplete="off" required></div>
+    {{end}}
+    <button type="submit">Sign in</button>
+  </form>
+  {{end}}
+  {{range $label, $href := .Providers}}<p><a href="{{$href}}">Sign in with {{$label}}</a></p>{{end}}
+</main>
+</body>
+</html>`))
+
+func serveBasicLogin(c *webContext, stylesheets []string) {
+	c.Response.Header().Set("Cache-Control", webUIDocumentCacheControl)
+	c.Response.Header().Set("Referrer-Policy", "no-referrer")
+	params := c.Request.URL.Query()
+	if c.Request.Method == http.MethodPost {
+		if !parseRequestForm(c) {
+			return
+		}
+		params = c.Request.PostForm
+	}
+	prefix := c.Config.BasePathPrefix()
+	returnTo := prefix + "/basic"
+	if u, err := url.Parse(params.Get("return_to")); err == nil && !u.IsAbs() && u.Host == "" && u.Path == returnTo {
+		returnTo = basicSearchURL(prefix, u.Query())
+	}
+	if c.Authenticated {
+		http.Redirect(c.Response, c.Request, returnTo, http.StatusSeeOther)
+		return
+	}
+	page := struct {
+		Title, Action, ReturnTo, CSRF, Error string
+		Password, Token                      bool
+		Stylesheets                          []string
+		Providers                            map[string]string
+	}{
+		Title:       c.Config.App.Title,
+		Action:      prefix + "/basic/login",
+		ReturnTo:    returnTo,
+		Password:    c.Config.App.UserHandling && !c.Config.Server.OAuthOnly,
+		Token:       !c.Config.App.UserHandling && c.Config.App.AccessToken != "",
+		Stylesheets: stylesheets,
+	}
+	status := http.StatusOK
+	if c.Request.Method == http.MethodPost {
+		var user *model.User
+		switch {
+		case page.Password:
+			var err error
+			user, err = model.AuthenticateUser(params.Get("username"), params.Get("password"))
+			if err != nil {
+				page.Error = "Invalid username or password."
+			}
+		case page.Token:
+			if !validLoginToken(c.Config, params.Get("token")) {
+				page.Error = "Invalid access token."
+			}
+		default:
+			serve403(c)
+			return
+		}
+		if page.Error == "" {
+			if saveLoginSession(c, user) {
+				http.Redirect(c.Response, c.Request, returnTo, http.StatusSeeOther)
+			}
+			return
+		}
+		status = http.StatusUnauthorized
+	}
+	if page.Password || page.Token {
+		if c.csrf == "" && !issueCSRFToken(c) {
+			return
+		}
+		page.CSRF = c.csrf
+	}
+	if c.Config.App.UserHandling {
+		page.Providers = make(map[string]string)
+		labels := map[string]string{"github": "GitHub", "google": "Google", "oidc": "SSO"}
+		for provider := range c.Config.Server.OAuth {
+			values := url.Values{"provider": {provider}, "return_to": {returnTo}}
+			page.Providers[cmp.Or(labels[provider], provider)] = prefix + "/api/oauth?" + values.Encode()
+		}
+	}
+	c.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	c.Response.WriteHeader(status)
+	if err := basicLoginPage.Execute(c.Response, page); err != nil {
+		log.Warn().Err(err).Msg("failed to write basic login page")
+	}
+}
+
 func serveBasicSearch(c *webContext, stylesheets []string) {
 	c.Response.Header().Set("Cache-Control", webUIDocumentCacheControl)
 	c.Response.Header().Set("Referrer-Policy", "no-referrer")
+	params := c.Request.URL.Query()
 	if !c.Config.App.Public && !c.Authenticated {
-		c.Redirect(c.Config.BasePathPrefix() + "/auth")
+		prefix := c.Config.BasePathPrefix()
+		c.Redirect(prefix + "/basic/login?return_to=" + url.QueryEscape(basicSearchURL(prefix, params)))
 		return
 	}
-	params := c.Request.URL.Query()
 	pageKey := params.Get("page_key")
 	page := struct {
 		Stylesheets []string

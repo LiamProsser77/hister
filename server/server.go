@@ -427,17 +427,17 @@ func withCSRF(handler endpointHandler) endpointHandler {
 			return
 		}
 
-		session, err := sessionStore.Get(c.Request, storeName)
-		if err != nil {
-			http.Error(c.Response, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		method := c.Request.Method
 		origin := c.Request.Header.Get("Origin")
 		safeRequest := c.Config.IsSameHost(origin) || origin == "same-origin"
 		if method != http.MethodGet && method != http.MethodHead && !safeRequest {
 			if c.isTokenOnlyRequest() {
 				handler(c)
+				return
+			}
+			session, err := sessionStore.Get(c.Request, storeName)
+			if err != nil {
+				http.Error(c.Response, err.Error(), http.StatusInternalServerError)
 				return
 			}
 			sToken, ok := session.Values[tokName].(string)
@@ -463,17 +463,27 @@ func withCSRF(handler endpointHandler) endpointHandler {
 				return
 			}
 		}
-		tok := rand.Text()
-		session.Values[tokName] = tok
-		err = session.Save(c.Request, c.Response)
-		if err != nil {
-			http.Error(c.Response, err.Error(), http.StatusInternalServerError)
-			return
+		if issueCSRFToken(c) {
+			handler(c)
 		}
-		c.csrf = tok
-		c.Response.Header().Add("X-CSRF-Token", tok)
-		handler(c)
 	}
+}
+
+func issueCSRFToken(c *webContext) bool {
+	session, err := sessionStore.Get(c.Request, storeName)
+	if err != nil {
+		http.Error(c.Response, err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	token := rand.Text()
+	session.Values[tokName] = token
+	if err := session.Save(c.Request, c.Response); err != nil {
+		http.Error(c.Response, err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	c.csrf = token
+	c.Response.Header().Set("X-CSRF-Token", token)
+	return true
 }
 
 func withLogging(h http.Handler) http.Handler {

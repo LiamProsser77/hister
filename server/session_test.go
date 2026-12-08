@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"slices"
@@ -21,7 +22,149 @@ import (
 	"github.com/asciimoo/nogon/server/indexer"
 	"github.com/asciimoo/nogon/server/model"
 	"github.com/asciimoo/nogon/server/testutil"
+
+	"github.com/PuerkitoBio/goquery"
 )
+
+func TestBasicLoginReturnsToPrivateSearch(t *testing.T) {
+	const query = `"tides & currents"`
+	for _, mode := range []string{"token", "user"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg, _ := newConfigurationTestServer(t, mode+"-private", "")
+			handler := registerEndpoints(cfg, newServerTestIndexer(t, cfg))
+			field, secret := "token", cfg.App.AccessToken
+			var uid uint
+			if mode == "user" {
+				uid = testutil.CreateUser(t, "reader").ID
+				field, secret = "password", "password123"
+			}
+			if err := model.UpdateHistory(uid, query, "https://example.com/tides", "Saved tide tables"); err != nil {
+				t.Fatal(err)
+			}
+			jar, err := cookiejar.New(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := func(method, path string, fields url.Values) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(method, "http://127.0.0.1:4433"+path, strings.NewReader(fields.Encode()))
+				if method == http.MethodPost {
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				} else if mode == "user" {
+					req.Header.Set("Sec-Fetch-Site", "same-origin")
+				}
+				for _, cookie := range jar.Cookies(req.URL) {
+					req.AddCookie(cookie)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				jar.SetCookies(req.URL, rec.Result().Cookies())
+				return rec
+			}
+
+			target := "/nogon/basic?q=" + url.QueryEscape(query) + "&sort=-date"
+			redirect := request(http.MethodGet, target, nil)
+			if redirect.Code != http.StatusFound {
+				t.Fatalf("private search status = %d", redirect.Code)
+			}
+			login := request(http.MethodGet, redirect.Header().Get("Location"), nil)
+			if login.Code != http.StatusOK {
+				t.Fatalf("sign in status = %d: %s", login.Code, login.Body)
+			}
+			formFields := func(rec *httptest.ResponseRecorder) (string, url.Values) {
+				t.Helper()
+				doc, err := goquery.NewDocumentFromReader(rec.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				form := doc.Find("form[method=post]")
+				action := form.AttrOr("action", "")
+				if action != "/nogon/basic/login" || form.Find("input[type=password][name="+field+"]").Length() != 1 {
+					t.Fatalf("missing %s login form at /nogon/basic/login", mode)
+				}
+				values := url.Values{}
+				form.Find("input[type=hidden]").Each(func(_ int, input *goquery.Selection) {
+					values.Set(input.AttrOr("name", ""), input.AttrOr("value", ""))
+				})
+				if values.Get("csrf_token") == "" || values.Get("return_to") != target {
+					t.Fatalf("missing CSRF token or incorrect destination %q", values.Get("return_to"))
+				}
+				if mode == "user" {
+					if form.Find("input[name=username]").Length() != 1 {
+						t.Fatal("missing username field")
+					}
+					values.Set("username", "reader")
+				}
+				return action, values
+			}
+			action, fields := formFields(login)
+			oldCookie := responseSessionCookie(t, login)
+			csrf := fields.Get("csrf_token")
+			fields.Set("csrf_token", "incorrect")
+			fields.Set(field, secret)
+			if rec := request(http.MethodPost, action, fields); rec.Code != http.StatusForbidden {
+				t.Fatalf("wrong CSRF token status = %d", rec.Code)
+			}
+			fields.Set("csrf_token", csrf)
+			fields.Del(field)
+			failure := request(http.MethodPost, action+"?"+field+"="+url.QueryEscape(secret), fields)
+			if failure.Code != http.StatusUnauthorized || strings.Contains(failure.Body.String(), secret) {
+				t.Fatalf("credential in query: status %d, expected a retry form without the credential", failure.Code)
+			}
+			action, fields = formFields(failure)
+			fields.Set(field, "mistyped-credential")
+			failure = request(http.MethodPost, action, fields)
+			if failure.Code != http.StatusUnauthorized || strings.Contains(failure.Body.String(), "mistyped-credential") {
+				t.Fatalf("incorrect %s: status %d, expected a retry form without the submitted credential", field, failure.Code)
+			}
+			action, fields = formFields(failure)
+			fields.Set(field, secret)
+			success := request(http.MethodPost, action, fields)
+			if success.Code != http.StatusSeeOther || success.Header().Get("Location") != target {
+				t.Fatalf("successful login: status %d, location %q", success.Code, success.Header().Get("Location"))
+			}
+			results := request(http.MethodGet, target, nil)
+			if results.Code != http.StatusOK || !strings.Contains(results.Body.String(), "Saved tide tables") {
+				t.Fatalf("private results: status %d, body %s", results.Code, results.Body)
+			}
+			if rec := testutil.ServeHTTP(t, handler, http.MethodGet, target, nil, map[string]string{"Cookie": oldCookie.String()}); rec.Code != http.StatusFound {
+				t.Fatalf("session from before login received status %d", rec.Code)
+			}
+		})
+	}
+}
+
+func TestBasicLoginRejectsOtherDestinationsAndLimitsRequestBody(t *testing.T) {
+	cfg, handler := newConfigurationTestServer(t, "token-private", "")
+	headers := map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"}
+	const path = "/nogon/basic/login"
+	for _, target := range []string{"https://outside.example/nogon/basic", "//outside.example/nogon/basic", "/basic?q=outside", "/nogon/basic/login"} {
+		form := url.Values{"return_to": {target}, "token": {cfg.App.AccessToken}}
+		rec := testutil.ServeHTTP(t, handler, http.MethodPost, path, strings.NewReader(form.Encode()), headers)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/nogon/basic" {
+			t.Errorf("return to %q: status %d, location %q", target, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	body := strings.NewReader("token=" + strings.Repeat("x", int(maxRequestBodyBytes)))
+	rec := testutil.ServeHTTP(t, handler, http.MethodPost, path, body, headers)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized login status = %d", rec.Code)
+	}
+}
+
+func TestBasicLoginRecognizesProxyUser(t *testing.T) {
+	_, handler := newConfigurationTestServer(t, "user-private", "  proxy_auth_header: Remote-User\n")
+	headers := map[string]string{"Remote-User": "reader"}
+	const target = "/nogon/basic"
+	rec := testutil.ServeHTTP(t, handler, http.MethodGet, target, nil, headers)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("private search with a proxy identity: status %d", rec.Code)
+	}
+	rec = testutil.ServeHTTP(t, handler, http.MethodGet, "/nogon/basic/login?return_to="+url.QueryEscape(target+"?q=tides"), nil, headers)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != target+"?q=tides" {
+		t.Errorf("login with a proxy identity: status %d, location %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
 
 func TestSessionCookieSecurityFollowsBaseURL(t *testing.T) {
 	tests := []struct {

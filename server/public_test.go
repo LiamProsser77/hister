@@ -195,9 +195,9 @@ func TestBasicSearchRequiresSignInOnPrivateInstances(t *testing.T) {
 	if err := model.UpdateHistory(0, "almanac", "https://example.com/private", "Private notes"); err != nil {
 		t.Fatal(err)
 	}
-	rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=almanac", nil, nil)
+	rec := testutil.ServeHTTP(t, handler, http.MethodGet, "/basic?q=almanac&token=unrelated", nil, nil)
 	destination, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil || rec.Code != http.StatusFound || destination.Path != "/auth" || destination.IsAbs() || destination.Host != "" {
+	if err != nil || rec.Code != http.StatusFound || destination.Path != "/basic/login" || destination.IsAbs() || destination.Host != "" || destination.Query().Get("return_to") != "/basic?q=almanac" {
 		t.Fatalf("private search returned status %d and Location %q, want local sign in", rec.Code, rec.Header().Get("Location"))
 	}
 	if strings.Contains(rec.Body.String(), "Private notes") {
