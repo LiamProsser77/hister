@@ -56,6 +56,8 @@ In particular, they will never make requests to any site you are visiting (they 
 Type <http://localhost:4433> (or, equivalently, `http://127.0.0.1:4433`) into your browser's address bar, and you will access Nogon's interface.
 There, you can perform searches, add indexing rules... feel free to look around!
 
+If JavaScript is unavailable, the home page automatically shows the basic search form. You can also add `/basic` to your Nogon address to use it at any time. Web results open directly. File results show their paths and excerpts only. To sign in on a private instance, allow cookies for your Nogon site.
+
 To find your first page:
 
 1. With the server running and the extension enabled, visit a page you want to keep. If you turned off automatic indexing, choose **Index this page now** in the popup.

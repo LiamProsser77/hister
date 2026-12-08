@@ -733,7 +733,11 @@ func serveBasicLogin(c *webContext, stylesheets []string) {
 		returnTo = basicSearchURL(prefix, u.Query())
 	}
 	if c.Authenticated {
-		http.Redirect(c.Response, c.Request, returnTo, http.StatusSeeOther)
+		status := http.StatusFound
+		if c.Request.Method == http.MethodPost {
+			status = http.StatusSeeOther
+		}
+		http.Redirect(c.Response, c.Request, returnTo, status)
 		return
 	}
 	page := struct {

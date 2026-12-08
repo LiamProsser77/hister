@@ -123,7 +123,13 @@ func TestBasicLoginReturnsToPrivateSearch(t *testing.T) {
 			if success.Code != http.StatusSeeOther || success.Header().Get("Location") != target {
 				t.Fatalf("successful login: status %d, location %q", success.Code, success.Header().Get("Location"))
 			}
-			results := request(http.MethodGet, target, nil)
+			// Dillo can replay the signed out redirect for the original search.
+			// It fetches the destination of a 302 again with the new cookie.
+			revisit := request(http.MethodGet, redirect.Header().Get("Location"), nil)
+			if revisit.Code != http.StatusFound || revisit.Header().Get("Location") != target {
+				t.Fatalf("login page after authentication: status %d, location %q", revisit.Code, revisit.Header().Get("Location"))
+			}
+			results := request(http.MethodGet, revisit.Header().Get("Location"), nil)
 			if results.Code != http.StatusOK || !strings.Contains(results.Body.String(), "Saved tide tables") {
 				t.Fatalf("private results: status %d, body %s", results.Code, results.Body)
 			}
@@ -161,7 +167,7 @@ func TestBasicLoginRecognizesProxyUser(t *testing.T) {
 		t.Fatalf("private search with a proxy identity: status %d", rec.Code)
 	}
 	rec = testutil.ServeHTTP(t, handler, http.MethodGet, "/nogon/basic/login?return_to="+url.QueryEscape(target+"?q=tides"), nil, headers)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != target+"?q=tides" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != target+"?q=tides" {
 		t.Errorf("login with a proxy identity: status %d, location %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
