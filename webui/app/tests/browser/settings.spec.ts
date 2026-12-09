@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { mockAPI } from './fixtures';
 import type {
   SettingSchema,
@@ -3995,6 +3995,81 @@ test('the header logo loads without the backend static file proxy', async ({ pag
     .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
 });
+
+test('leaving during validation discards only that save, even when its response arrives later', async ({
+  page,
+}) => {
+  const { state } = await settingsAPI(page);
+  const validation = Promise.withResolvers<Route>();
+  await page.route('**/api/settings/validate', (route) => validation.resolve(route), { times: 1 });
+  const savedTitles: string[] = [];
+  await page.route('**/api/settings/apply', (route) => {
+    const title = route.request().postDataJSON().edits[0].value;
+    state.values[0].value = title;
+    savedTitles.push(title);
+    return route.fulfill({ json: { saved: true } });
+  });
+
+  await page.goto('/settings');
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  const save = page.getByRole('button', { name: 'Save and apply', exact: true });
+  await title.fill('Discarded title');
+  await save.click();
+  const firstValidation = await validation.promise;
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'My preferences', exact: true })).toBeVisible();
+  await firstValidation.fulfill({ json: { revision: state.revision, values: state.values } });
+
+  await page.getByRole('link', { name: 'Instance settings', exact: true }).click();
+  await title.fill('New title');
+  await save.click();
+  await expect(notifications(page)).toHaveText(['Saved “Title” for this instance.']);
+  expect(savedTitles).toEqual(['New title']);
+});
+
+for (const leave of [false, true]) {
+  test(`navigation after apply explains that the save was sent when ${leave ? 'leaving' : 'staying'}`, async ({
+    page,
+  }) => {
+    const { state } = await settingsAPI(page);
+    const apply = Promise.withResolvers<Route>();
+    let submissions = 0;
+    await page.route('**/api/settings/apply', (route) => {
+      submissions++;
+      apply.resolve(route);
+    });
+    await page.goto('/settings');
+    const title = page.getByRole('textbox', { name: 'Title', exact: true });
+    await title.fill('Submitted title');
+    await page.getByRole('button', { name: 'Save and apply', exact: true }).click();
+    const submitted = await apply.promise;
+    const warning = Promise.withResolvers<string>();
+    page.once('dialog', async (dialog) => {
+      warning.resolve(dialog.message());
+      if (leave) await dialog.accept();
+      else await dialog.dismiss();
+    });
+    await page.getByRole('link', { name: 'My preferences', exact: true }).click();
+    expect(await warning.promise).toContain('already been sent');
+    await expect(
+      page.getByRole('heading', {
+        name: leave ? 'My preferences' : 'Instance settings',
+        exact: true,
+      }),
+    ).toBeVisible();
+    state.values[0].value = submitted.request().postDataJSON().edits[0].value;
+    await submitted.fulfill({ json: { saved: true } });
+    if (leave) {
+      await page.getByRole('link', { name: 'Instance settings', exact: true }).click();
+      await expect(title).toHaveValue('Submitted title');
+      await expect(notifications(page)).toHaveCount(0);
+    } else {
+      await expect(notifications(page)).toHaveText(['Saved “Title” for this instance.']);
+    }
+    expect(submissions).toBe(1);
+  });
+}
 
 test('leaving an unsaved draft through the home link warns only once', async ({ page }) => {
   await settingsAPI(page);

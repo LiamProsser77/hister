@@ -16,8 +16,8 @@
   import { redirectToAuth } from '#lib/auth-navigation.js';
   import SettingsField from '#lib/components/SettingsField.svelte';
   import SettingsAccess from '#lib/components/SettingsAccess.svelte';
+  import { SettingsSave, type AccessConfirmation } from '#lib/settings-save.svelte.js';
   import {
-    applySettings,
     categoryLabels,
     choiceLabel,
     findSettings,
@@ -25,20 +25,17 @@
     resolveSettingsDraft,
     describeDraftValue,
     settingsRequest,
-    readSettingsReview,
     reloadConfiguration,
     sameSetting,
     canEditSetting,
     SettingsError,
     type SettingsState,
     type SettingsDraft,
-    type SettingsReview,
     type SettingEdit,
     type SettingCondition,
     type SettingError,
     type SettingItemEditor,
     type SettingRemoval,
-    type PendingAccess,
   } from '#lib/settings.js';
 
   const activityMessages = {
@@ -46,18 +43,13 @@
     refreshing: 'Refreshing settings…',
     reloading: 'Reloading configuration. Service may be briefly interrupted…',
     checking: 'Checking item…',
-    validating: 'Validating settings…',
-    applying: 'Applying settings. Service may be briefly interrupted…',
     reconnecting: 'Reconnecting and reading active settings…',
   };
   type SettingsActivity = keyof typeof activityMessages;
   type EditingPhase = 'editing' | 'refresh-required';
-  type ReviewedDraft = SettingsReview & { draft: SettingsDraft };
-  type AccessConfirmation = { destination: string; initial?: PendingAccess; warning?: string };
   type SettingsWorkflow =
     | { phase: EditingPhase | 'denied' | 'closed' }
-    | { phase: 'working'; activity: SettingsActivity; resume: EditingPhase }
-    | { phase: 'review'; review: ReviewedDraft }
+    | { phase: 'working'; activity: SettingsActivity | SettingsSave; resume: EditingPhase }
     | { phase: 'access'; access: AccessConfirmation };
 
   let settings = $state<SettingsState | null>(null);
@@ -81,7 +73,12 @@
     workflow.phase === 'refresh-required' ||
       (workflow.phase === 'working' && workflow.resume === 'refresh-required'),
   );
-  const review = $derived(workflow.phase === 'review' ? workflow.review : null);
+  const activeSave = $derived(
+    workflow.phase === 'working' && workflow.activity instanceof SettingsSave
+      ? workflow.activity
+      : null,
+  );
+  const review = $derived(activeSave?.review ?? null);
   const access = $derived(workflow.phase === 'access' ? workflow.access : null);
   let destroyed = false;
   const sidebarLayout = new MediaQuery('(min-width: 64rem)');
@@ -112,6 +109,7 @@
   const uninterruptedDraft = $derived(
     draftRows.every(({ field, edit }) => !edit || field?.applies_without_reload),
   );
+  const statusMessage = $derived(activeSave?.message ?? message);
   $effect(() => {
     if (!dirty) summaryOpen = false;
   });
@@ -157,22 +155,21 @@
   });
   onDestroy(() => {
     destroyed = true;
+    activeSave?.cancel();
     accessChangeInitiator.set(null);
     clearDraft();
     workflow = { phase: 'closed' };
   });
   beforeNavigate((navigation) => {
     if (navigation.shallow && navigation.to?.url.pathname === page.url.pathname) return;
-    if (
-      (access || dirty || busy) &&
-      !navigation.willUnload &&
-      !window.confirm(
-        access
-          ? 'Leave Settings before confirming access? Any private confirmation code on this page will be lost. Without it, you may need to wait for automatic rollback instead of confirming or restoring settings.'
-          : 'Leave Settings and discard unsaved changes?',
-      )
-    )
-      navigation.cancel();
+    if (navigation.willUnload || (!access && !dirty && !busy)) return;
+    const warning = access
+      ? 'Leave Settings before confirming access? Any private confirmation code on this page will be lost. Without it, you may need to wait for automatic rollback instead of confirming or restoring settings.'
+      : activeSave?.submitted
+        ? 'The save request has already been sent. Leave Settings before checking the result?'
+        : 'Leave Settings and discard unsaved changes?';
+    if (window.confirm(warning)) leaveSave();
+    else navigation.cancel();
   });
 
   function beforeUnload(event: BeforeUnloadEvent) {
@@ -181,26 +178,36 @@
     event.returnValue = '';
   }
 
-  function beginWork(activity: SettingsActivity) {
+  function leaveSave() {
+    const operation = activeSave;
+    if (!operation) return;
+    operation.cancel();
+    // The browser can restore this page from its navigation cache.
+    if (operation.submitted) {
+      workflow = { phase: 'refresh-required' };
+      message = '';
+      problem = 'Refresh settings to check the result of the submitted save.';
+    } else {
+      workflow = { phase: 'editing' };
+      clearDraft();
+      message = 'Unsaved changes discarded.';
+    }
+  }
+
+  function beginWork(activity: SettingsActivity | SettingsSave) {
     workflow = {
       phase: 'working',
       activity,
       resume: needsReload ? 'refresh-required' : 'editing',
     };
     problem = '';
-    showActivity(activity);
+    message = typeof activity === 'string' ? activityMessages[activity] : '';
     const operation = workflow;
     // A completed request must not replace a review, access confirmation,
     // denied state, or a newer operation that has already taken over.
     return () => {
       if (workflow === operation) workflow = { phase: operation.resume };
     };
-  }
-
-  function showActivity(activity: SettingsActivity, status = activityMessages[activity]) {
-    if (workflow.phase !== 'working') return;
-    workflow.activity = activity;
-    message = status;
   }
 
   function requireRefresh(required = true) {
@@ -219,7 +226,9 @@
   }
 
   function dismissReview() {
-    if (workflow.phase === 'review') workflow = { phase: 'editing' };
+    if (!review) return;
+    activeSave?.cancel();
+    workflow = { phase: 'editing' };
   }
 
   function denyAccess() {
@@ -231,11 +240,14 @@
   }
 
   // Only reads are retried. A disconnected save may already have committed.
-  async function retryRead<T>(read: () => Promise<T>): Promise<T> {
+  async function retryRead<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       if (destroyed) throw new Error('Settings closed');
+      signal?.throwIfAborted();
       try {
-        return await read();
+        const result = await read();
+        signal?.throwIfAborted();
+        return result;
       } catch (error) {
         const retryable =
           error instanceof TypeError ||
@@ -269,12 +281,15 @@
     removal = null;
   }
 
-  async function readActive(preserveDraft = false) {
-    const next = await retryRead(() => settingsRequest<SettingsState>());
+  async function readActive(preserveDraft = false, signal?: AbortSignal) {
+    const next = await retryRead(
+      () => settingsRequest<SettingsState>('', undefined, signal),
+      signal,
+    );
     await retryRead(() => {
       resetConfig();
       return fetchConfig();
-    });
+    }, signal);
     if (preserveDraft) reconcile(next);
     else settings = next;
     if (next.pending_access)
@@ -604,7 +619,14 @@
     message = 'Sensitive changes were not applied. Your draft is still here.';
   }
 
-  async function save(accepted?: ReviewedDraft) {
+  function currentDraft(): SettingsDraft {
+    return {
+      revision: settings!.revision,
+      edits: $state.snapshot(Object.values(draftSettings.edits)),
+    };
+  }
+
+  async function save() {
     if (
       !settings ||
       access ||
@@ -616,35 +638,21 @@
       conflictCount
     )
       return;
-    const draft: SettingsDraft = {
-      revision: settings.revision,
-      edits: JSON.parse(JSON.stringify(Object.values(draftSettings.edits))),
-    };
-    const uninterrupted = uninterruptedDraft;
-    if (accepted && JSON.stringify(accepted.draft) !== JSON.stringify(draft)) {
-      dismissReview();
-      problem = 'The draft changed. Save and apply again to review the current changes.';
-      return;
-    }
-    const finish = beginWork('validating');
+    const draft = currentDraft();
+    const operation = new SettingsSave(draft, settings.fields, uninterruptedDraft, page.url.href);
+    const finish = beginWork(operation);
     errors = [];
     try {
-      const details = accepted ? undefined : await readSettingsReview(draft, settings.fields);
-      if (details) {
-        workflow = { phase: 'review', review: { ...details, draft } };
-        message = 'Review the sensitive changes before applying this draft.';
-        return;
-      }
-      showActivity('applying', uninterrupted ? 'Applying settings…' : undefined);
-      const pending = await applySettings(draft, accepted);
-      if (pending) {
-        if (pending.confirmation_token && !destroyed) accessChangeInitiator.set($publicConfig);
-        startAccess({ destination: pending.destination_url, initial: pending });
+      const confirmation = await operation.result;
+      if (operation.signal.aborted) return;
+      if (confirmation) {
+        if (confirmation.initial?.confirmation_token) accessChangeInitiator.set($publicConfig);
+        startAccess(confirmation);
         return;
       }
       clearDraft();
-      showActivity('reconnecting', uninterrupted ? 'Reading active settings…' : undefined);
-      await readActive();
+      await readActive(false, operation.signal);
+      if (operation.signal.aborted) return;
       message = 'Settings saved and applied.';
       const path = draft.edits[0].path;
       showSavedToast(
@@ -653,30 +661,21 @@
           : `${draft.edits.length} settings`,
       );
     } catch (error) {
-      const activity = workflow.phase === 'working' ? workflow.activity : undefined;
-      const submitted = activity === 'applying' || activity === 'reconnecting';
-      const saved = activity === 'reconnecting';
-      if (submitted && accepted?.mode === 'access' && !(error instanceof SettingsError)) {
-        startAccess({
-          destination: accepted.destination_url ?? page.url.href,
-          warning:
-            'Nogon could not confirm whether the access change was applied. Check the pending change at the reviewed address. Unconfirmed changes roll back after two minutes.',
-        });
-        return;
-      }
+      if (operation.signal.aborted) return;
       handleError(error);
       if (error instanceof SettingsError && error.code === 'sources_changed') {
         try {
-          await readActive(true);
+          await readActive(true, operation.signal);
           if (settings?.pending) problem = '';
         } catch (readError) {
+          if (operation.signal.aborted) return;
           handleError(readError);
         }
         requireRefresh();
       }
-      if (submitted && !(error instanceof SettingsError && error.status < 500)) {
+      if (operation.submitted && !(error instanceof SettingsError && error.status < 500)) {
         requireRefresh();
-        if (saved)
+        if (operation.phase === 'saved')
           problem =
             'Settings were saved, but active settings could not be refreshed. Refresh settings before making another change.';
         else if (!(error instanceof SettingsError))
@@ -685,10 +684,11 @@
         else problem += ' Refresh settings before saving again.';
         // Show the active values alongside the retained draft, without accepting
         // a new revision for another save until the owner explicitly reloads.
-        if (!saved) {
+        if (operation.phase !== 'saved') {
           try {
-            await readActive(true);
+            await readActive(true, operation.signal);
           } catch (readError) {
+            if (operation.signal.aborted) return;
             if (readError instanceof SettingsError && [401, 403].includes(readError.status))
               handleError(readError);
             else problem += ' The server could not be reached to read active settings.';
@@ -702,7 +702,7 @@
 </script>
 
 <svelte:head><title>Instance settings | Nogon</title></svelte:head>
-<svelte:window onbeforeunload={beforeUnload} />
+<svelte:window onbeforeunload={beforeUnload} onpagehide={leaveSave} />
 
 {#snippet requirements(condition: SettingCondition, ancestors: string[])}
   {#each condition.any_of as path, index}
@@ -849,7 +849,7 @@
           {/if}
         </div>{/if}
       {#if !settings || denied}
-        <p role="status" class="text-text-brand-muted my-2 text-sm">{message}</p>
+        <p role="status" class="text-text-brand-muted my-2 text-sm">{statusMessage}</p>
       {/if}
     </div>
     {#if access}
@@ -1117,9 +1117,9 @@
                 </div>
                 <p
                   role="status"
-                  class="text-text-brand-muted text-xs break-words {message ? 'mt-1' : ''}"
+                  class="text-text-brand-muted text-xs break-words {statusMessage ? 'mt-1' : ''}"
                 >
-                  {message}
+                  {statusMessage}
                 </p>
               </div>
               <div class="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
@@ -1231,7 +1231,7 @@
     }}
     onCloseAutoFocus={(event) => {
       event.preventDefault();
-      document.getElementById('save-settings')?.focus();
+      void tick().then(() => document.getElementById('save-settings')?.focus());
     }}
   >
     <Dialog.Header>
@@ -1265,12 +1265,7 @@
       <Button id="cancel-sensitive-settings" type="button" variant="outline" onclick={cancelReview}>
         Cancel
       </Button>
-      <Button
-        type="button"
-        onclick={() => {
-          if (review) void save(review);
-        }}
-      >
+      <Button type="button" onclick={() => activeSave?.confirm(currentDraft())}>
         Confirm sensitive changes
       </Button>
     </Dialog.Footer>

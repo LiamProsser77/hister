@@ -362,13 +362,6 @@ export interface SettingsReview {
   destination_url?: string;
 }
 
-interface SettingsValidation {
-  revision: string;
-  values: SettingValue[];
-  review?: SettingsReview;
-  requires_confirmation?: boolean;
-}
-
 export interface SettingError {
   path: string;
   code: string;
@@ -386,11 +379,13 @@ export class SettingsError extends Error {
   }
 }
 
-async function fetchSettingsResponse(
+export async function fetchSettingsResponse(
   operation: string,
   draft?: SettingsDraft | SettingsCompletion,
+  signal?: AbortSignal,
 ) {
   const response = await apiFetch(`/settings${operation}`, {
+    signal,
     redirectOnForbidden: false,
     cache: 'no-store',
     ...(draft
@@ -416,76 +411,10 @@ async function fetchSettingsResponse(
 export async function settingsRequest<T>(
   operation = '',
   draft?: SettingsDraft | SettingsCompletion,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const { body } = await fetchSettingsResponse(operation, draft);
+  const { body } = await fetchSettingsResponse(operation, draft, signal);
   return body as T;
-}
-
-export async function applySettings(
-  draft: SettingsDraft,
-  review?: SettingsReview,
-): Promise<PendingAccess | null> {
-  const { status, body } = await fetchSettingsResponse(
-    '/apply',
-    review ? { ...draft, acknowledgment: review.acknowledgment } : draft,
-  );
-  if (status === 200 && body?.saved === true && review?.mode !== 'access') return null;
-  if (
-    status === 202 &&
-    typeof body?.revision === 'string' &&
-    body.revision.trim() &&
-    typeof body.deadline === 'string' &&
-    Number.isFinite(Date.parse(body.deadline)) &&
-    typeof body.destination_url === 'string' &&
-    body.destination_url.trim()
-  )
-    return body;
-  throw new Error('Unconfirmed settings save');
-}
-
-export async function readSettingsReview(
-  draft: SettingsDraft,
-  fields: SettingField[],
-): Promise<SettingsReview | undefined> {
-  const validation = await settingsRequest<SettingsValidation>('/validate', draft);
-  if (validation.revision !== draft.revision)
-    throw new SettingsError(
-      409,
-      'stale_revision',
-      'The server validated a different settings revision. No changes were applied.',
-    );
-  if (validation.review) {
-    requireCompleteReview(validation.review, validation.revision === draft.revision);
-    return validation.review;
-  }
-  if (validation.requires_confirmation === false) return;
-  if (
-    validation.requires_confirmation === true ||
-    draft.edits.some((edit) =>
-      fields.some((field) => field.path === edit.path && field.requires_confirmation),
-    )
-  )
-    throw new SettingsError(
-      422,
-      'review_required',
-      'The server did not provide a sensitive change review. No changes were applied.',
-    );
-}
-
-function requireCompleteReview(review: SettingsReview, currentRevision: boolean) {
-  if (
-    ![
-      currentRevision,
-      review.acknowledgment,
-      review.changes?.length,
-      review.consequences?.length,
-    ].every(Boolean)
-  )
-    throw new SettingsError(
-      422,
-      'invalid_review',
-      'The server did not provide a complete review. No changes were applied.',
-    );
 }
 
 export const categoryLabels: Record<string, string> = {
