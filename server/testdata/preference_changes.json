@@ -1,6 +1,8 @@
 {
-  "keys": ["confirmDeleteResult", "expandDocumentDetails", "expandSnippets", "highlightCode", "historyOpenedOnly", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
+  "keys": ["blockRemotePreviewImages", "confirmDeleteResult", "expandDocumentDetails", "expandSnippets", "highlightCode", "historyOpenedOnly", "openHistoryPanel", "openResultsOnNewTab", "openSearchPanel", "semanticWeight", "showLineNumbers", "showSuggestions", "similarityThreshold", "theme", "useSemanticSearch", "wrapCodeLines"],
   "examples": [
+    { "key": "blockRemotePreviewImages", "value": false, "valid": true },
+    { "key": "blockRemotePreviewImages", "value": "false", "valid": false },
     { "key": "confirmDeleteResult", "value": true, "valid": true },
     { "key": "confirmDeleteResult", "value": false, "valid": true },
     { "key": "confirmDeleteResult", "value": null, "valid": true },

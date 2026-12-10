@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -365,7 +366,14 @@ func TestExtractWithSubtitles(t *testing.T) {
 }
 
 func TestPreview(t *testing.T) {
-	e, _ := newTestExtractor(t, false)
+	e, srv := newTestExtractor(t, false)
+	var thumbnailRequests atomic.Int32
+	images := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		thumbnailRequests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer images.Close()
+	t.Setenv("HISTER_TEST_YTDLP_JSON", fmt.Sprintf(sampleJSONTemplate, images.URL, srv.URL))
 	d := &document.Document{URL: "https://www.youtube.com/watch?v=jNQXAC9IVRw"}
 
 	resp, state, err := e.Preview(d).Unpack()
@@ -403,8 +411,17 @@ func TestPreview(t *testing.T) {
 	if preview.WebpageURL != "https://www.youtube.com/watch?v=jNQXAC9IVRw" {
 		t.Errorf("WebpageURL = %q", preview.WebpageURL)
 	}
-	if !strings.HasPrefix(preview.Thumbnail, "data:image/jpeg;base64,") {
-		t.Error("Thumbnail missing data URI")
+	if preview.Thumbnail != images.URL+"/thumb.jpg" || thumbnailRequests.Load() != 0 {
+		t.Errorf("uncached thumbnail must be left for the viewer to request, got %q", preview.Thumbnail)
+	}
+	d.Metadata = map[string]any{"thumbnail": "data:image/jpeg;base64,/9j/2Q=="}
+	cached, _, err := e.Preview(d).Unpack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved videoPreviewData
+	if err := json.Unmarshal([]byte(cached.Content), &saved); err != nil || saved.Thumbnail != d.Metadata["thumbnail"] {
+		t.Fatalf("cached thumbnail = %q, err = %v", saved.Thumbnail, err)
 	}
 
 	// Chapters.

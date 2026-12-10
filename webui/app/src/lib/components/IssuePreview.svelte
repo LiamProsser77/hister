@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { issueLink, type IssueComment, type IssuePreviewData } from '#lib/issue-preview.js';
 
-  let { data }: { data: IssuePreviewData } = $props();
+  let { data, renderSavedHTML }: { data: IssuePreviewData; renderSavedHTML: Snippet<[string]> } =
+    $props();
 
   function formatDate(value: string): string {
     // Preserve display dates when the saved page has no precise timestamp.
@@ -89,7 +91,7 @@
   <section aria-label="Description" class="min-w-0">
     {@render attribution(data.body)}
     {#if data.body.bodyHTML}
-      <div class="issue-body mt-3">{@html data.body.bodyHTML}</div>
+      <div class="issue-body mt-3">{@render renderSavedHTML(data.body.bodyHTML)}</div>
     {:else}
       <p class="text-text-brand-muted italic">No description provided.</p>
     {/if}
@@ -108,7 +110,7 @@
         class="border-border-brand-muted mt-3 min-w-0 rounded border p-3"
       >
         {@render attribution(comment)}
-        <div class="issue-body mt-3">{@html comment.bodyHTML}</div>
+        <div class="issue-body mt-3">{@render renderSavedHTML(comment.bodyHTML)}</div>
       </article>
     {:else}
       <p class="text-text-brand-muted italic">No comments in the saved page.</p>

@@ -7,6 +7,46 @@ test.beforeEach(async ({ page }) => {
   await mockAPI(page);
 });
 
+test('remote preview images need permission for each preview unless the user changes the preference', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route('https://images.example/**', (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({
+      contentType: 'image/gif',
+      body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),
+    });
+  });
+  await page.route('**/api/preview?*', (route) => {
+    const name = new URL(route.request().url()).searchParams.get('url')!.split('/').pop();
+    return route.fulfill({
+      json: {
+        title: 'Archive',
+        content: `<p>Archived text</p><picture><source srcset="https://images.example/${name}-large"><img alt="Archived photo" src="https://images.example/${name}"></picture>`,
+      },
+    });
+  });
+  await page.goto(previewPath());
+  await expect(page.getByText('Archived text')).toBeVisible();
+  const load = page.getByRole('button', { name: 'Load remote images' });
+  await expect(load).toBeVisible();
+  expect(requests).toEqual([]);
+  await load.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await page.evaluate((path) => {
+    history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, previewPath('https://example.com/next'));
+  await expect(load).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await page.goto('/preferences');
+  await page.getByRole('checkbox', { name: 'Block remote preview images' }).uncheck();
+  await page.goto(previewPath('https://example.com/final'));
+  await expect.poll(() => requests.some((url) => url.includes('/final'))).toBe(true);
+  await expect(load).toHaveCount(0);
+});
+
 test('PDF previews show readable pages without overflowing the panel', async ({
   page,
   isMobile,

@@ -142,6 +142,14 @@ export const preferenceFields = {
     browserKey: 'hister-history-panel-open',
     legacyMayBeDefault: true,
   },
+  blockRemotePreviewImages: {
+    kind: 'boolean',
+    label: 'Block remote preview images',
+    group: 'previews',
+    capability: previews,
+    defaultValue: () => true,
+    browserKey: 'nogon-block-remote-preview-images',
+  },
   expandDocumentDetails: {
     kind: 'boolean',
     label: 'Expand document details',

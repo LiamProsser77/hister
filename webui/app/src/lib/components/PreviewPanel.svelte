@@ -88,6 +88,40 @@
 
   let showEmbeddedVideos = $state(false);
   const preferences = getPreferences();
+  let loadImagesOnce = $state(false);
+  const allowImages = $derived(
+    loadImagesOnce ||
+      (preferences.status === 'ready' && !preferences.read('blockRemotePreviewImages').value),
+  );
+  const remoteThumbnail = $derived(
+    templateData?.thumbnail && !/^data:image\//i.test(templateData.thumbnail),
+  );
+  // Template contents stay inert until inserted. Remove request sources before
+  // the browser can resolve an image, including a candidate chosen from srcset.
+  const savedHTML = $derived.by(() => {
+    const fragments = new Map<string, DocumentFragment>();
+    let blocked = false;
+    const bodies = issueData
+      ? [issueData.body.bodyHTML, ...issueData.comments.map((comment) => comment.bodyHTML)]
+      : [content];
+    for (const html of new Set(bodies)) {
+      if (!html) continue;
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      if (!allowImages) {
+        for (const element of template.content.querySelectorAll('img, source, video[poster]')) {
+          for (const name of ['src', 'srcset', 'poster']) {
+            const value = element.getAttribute(name);
+            if (!value || (name !== 'srcset' && /^data:image\//i.test(value.trim()))) continue;
+            element.removeAttribute(name);
+            blocked = true;
+          }
+        }
+      }
+      fragments.set(html, template.content);
+    }
+    return { fragments, blocked };
+  });
   const detailsSaveId = $props.id();
   const expandDetails = preferences.observeValue('expandDocumentDetails');
   const showDocumentDetails = $derived(expandDetails() === true);
@@ -231,6 +265,7 @@
     codeData = null;
     documentDetails = null;
     showEmbeddedVideos = false;
+    loadImagesOnce = false;
     showVersions = false;
     // Discard version history requests belonging to the previous preview.
     versionsRequestId++;
@@ -328,6 +363,17 @@
     if (showVersions && !versionsLoaded) void loadVersions();
   }
 </script>
+
+{#snippet renderSavedHTML(html: string)}
+  <div
+    class="contents"
+    {@attach (element) => {
+      const fragment = savedHTML.fragments.get(html);
+      if (fragment) element.replaceChildren(fragment.cloneNode(true));
+      else element.replaceChildren();
+    }}
+  ></div>
+{/snippet}
 
 <div
   class="preview-panel border-border-brand bg-card-surface flex flex-1 flex-col overflow-hidden {fullscreen
@@ -820,14 +866,19 @@
               {/each}
             </div>
           {/if}
+          {#if !allowImages && (savedHTML.blocked || remoteThumbnail)}
+            <Button variant="outline" onclick={() => (loadImagesOnce = true)}>
+              Load remote images
+            </Button>
+          {/if}
           {#if template === 'video' && templateData}
-            <VideoPreview data={templateData} />
+            <VideoPreview data={templateData} showThumbnail={allowImages || !remoteThumbnail} />
           {:else if template === 'issue' && issueData}
-            <IssuePreview data={issueData} />
+            <IssuePreview data={issueData} {renderSavedHTML} />
           {:else if template === 'code' && codeData}
             <CodePreview data={codeData} documentKey={documentId || url} />
           {:else}
-            {@html content}
+            {@render renderSavedHTML(content)}
           {/if}
           {#if meta?.jsonld}
             <details class="not-prose border-border-brand-muted mt-6 border-t pt-3">

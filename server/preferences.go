@@ -28,6 +28,7 @@ var preferenceFields = []*JSONSchemaField{
 	{Name: "semanticWeight", Type: "number", Minimum: new(0.0), Maximum: new(1.0), Description: "Weight of semantic scores when ranking results, from zero to one."},
 	{Name: "openSearchPanel", Type: "boolean", Description: "Open the desktop preview panel in Search by default."},
 	{Name: "openHistoryPanel", Type: "boolean", Description: "Open the desktop preview panel in History by default."},
+	{Name: "blockRemotePreviewImages", Type: "boolean", Description: "Ask before loading remote images in previews."},
 	{Name: "expandDocumentDetails", Type: "boolean", Description: "Expand document details in previews."},
 	{Name: "highlightCode", Type: "boolean", Description: "Highlight syntax in code previews."},
 	{Name: "wrapCodeLines", Type: "boolean", Description: "Wrap long lines in code previews."},

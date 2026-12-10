@@ -604,15 +604,13 @@ func (e *YtdlpExtractor) PreviewContext(ctx context.Context, d *sdk.Document) sd
 		return sdk.PreviewFallback(err)
 	}
 
-	// Use cached thumbnail from metadata, or download it.
-	thumbDataURI := ""
-	if d.Metadata != nil {
-		if t, ok := d.Metadata["thumbnail"].(string); ok {
-			thumbDataURI = t
+	// Leave uncached images for the viewer's remote image preference.
+	thumbnail, _ := d.Metadata["thumbnail"].(string)
+	if thumbnail == "" {
+		u, err := url.Parse(info.Thumbnail)
+		if err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil {
+			thumbnail = u.String()
 		}
-	}
-	if thumbDataURI == "" {
-		thumbDataURI = e.downloadThumbnail(ctx, info.Thumbnail)
 	}
 
 	// Build structured preview data for the frontend.
@@ -627,7 +625,7 @@ func (e *YtdlpExtractor) PreviewContext(ctx context.Context, d *sdk.Document) sd
 		Categories:        info.Categories,
 		Tags:              info.Tags,
 		Description:       info.Description,
-		Thumbnail:         thumbDataURI,
+		Thumbnail:         thumbnail,
 		WebpageURL:        info.WebpageURL,
 	}
 

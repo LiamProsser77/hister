@@ -80,6 +80,8 @@ Disabling a versioning rule stops future differences from being recorded. Use [p
 
 ## Preview Retention
 
+Opening a saved preview blocks remote images by default. Choose **Load remote images** to show them for that preview. The image host can then see your IP address and the time of the request. To load images automatically, open **Preferences**, then clear **Block remote preview images**.
+
 Full HTML previews are enabled by default. To stop storing new HTML:
 
 ```yaml
