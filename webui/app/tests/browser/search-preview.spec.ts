@@ -44,9 +44,26 @@ test('remote preview images need permission for each preview unless the user cha
   await expect(placeholders).toHaveCount(2);
   await expect(page.getByRole('img', { name: 'Saved map' })).toHaveJSProperty('naturalWidth', 1);
   expect(requests).toEqual([]);
-  await page
-    .locator('.preview-content')
-    .screenshot({ path: test.info().outputPath('blocked-images.png') });
+  const marker = figure.locator(':scope > span').filter({ hasText: 'Remote image blocked' });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle('dark', dark),
+      theme === 'dark',
+    );
+    await expect(marker).toHaveCSS('border-top-width', '2px');
+    const [red, green, blue] = await marker.evaluate((el) => {
+      const swatch = document.createElement('canvas').getContext('2d')!;
+      swatch.fillStyle = getComputedStyle(el).borderTopColor;
+      swatch.fillRect(0, 0, 1, 1);
+      return [...swatch.getImageData(0, 0, 1, 1).data];
+    });
+    expect(red).toBeGreaterThan(green);
+    expect(green).toBeGreaterThan(blue);
+    await page.locator('.preview-content').screenshot({
+      animations: 'disabled',
+      path: test.info().outputPath(`blocked-images-${theme}.png`),
+    });
+  }
   await load.click();
   await expect(placeholders).toHaveCount(0);
   await expect(figure.getByAltText('Archived photo')).toHaveJSProperty('naturalWidth', 1);

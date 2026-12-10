@@ -388,12 +388,12 @@
 
 {#snippet blockedImage(description: string)}
   <span
-    class="not-prose border-border-brand-muted bg-muted-surface text-text-brand-secondary inline-flex max-w-full items-center gap-2 rounded border border-dashed px-3 py-2 align-middle"
+    class="not-prose bg-nogon-coral/15 dark:text-nogon-coral inline-flex max-w-full items-center gap-2 rounded border-2 border-dashed border-current px-3 py-2 align-middle text-orange-700"
   >
-    <ImageOff aria-hidden="true" class="text-text-brand-muted size-5 shrink-0" />
+    <ImageOff aria-hidden="true" class="size-6 shrink-0" />
     <span class="font-inter min-w-0 text-sm leading-snug [overflow-wrap:anywhere]">
-      <span class="block font-semibold">Remote image blocked</span>
-      <span data-image-description class="text-text-brand-muted block empty:hidden">
+      <span class="text-text-brand block font-bold">Remote image blocked</span>
+      <span data-image-description class="text-text-brand-secondary block empty:hidden">
         {description}
       </span>
     </span>
