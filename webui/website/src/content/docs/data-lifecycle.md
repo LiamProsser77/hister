@@ -80,7 +80,7 @@ Disabling a versioning rule stops future differences from being recorded. Use [p
 
 ## Preview Retention
 
-Opening a saved preview blocks remote images by default. A **Remote image blocked** placeholder shows the image's location and its description when available. Choose **Load remote images** to show the images for that preview. The image host can then see your IP address and the time of the request. To load images automatically, open **Preferences**, then clear **Block remote preview images**.
+Opening a saved preview blocks remote images by default. A **Remote image blocked** placeholder shows the image's location and its description when available. Choose **Load image** on a placeholder to show just that image, or **Load remote images** to show all images in the current preview. Each image host you contact can see your IP address and the time of the request. To load images automatically, open **Preferences**, then clear **Block remote preview images**.
 
 Full HTML previews are enabled by default. To stop storing new HTML:
 

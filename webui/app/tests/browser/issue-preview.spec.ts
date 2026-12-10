@@ -106,21 +106,37 @@ test('issue descriptions and comments show each blocked image in place', async (
               author: 'bob',
               bodyHTML: '<img alt="Proposed fix" src="https://images.example/fix">',
             },
+            {
+              author: 'carol',
+              bodyHTML: '<img alt="Proposed fix" src="https://images.example/fix">',
+            },
           ],
         }),
       },
     }),
   );
   await page.goto(previewPath(issueURL));
-  for (const [region, description] of [
-    ['Description', 'Bug diagram'],
-    ['Comments', 'Proposed fix'],
-  ]) {
-    const section = page.getByRole('region', { name: region });
+  const body = page.getByRole('region', { name: 'Description' });
+  const comment = page.getByRole('article', { name: 'Comment by bob' });
+  for (const [section, description] of [
+    [body, 'Bug diagram'],
+    [comment, 'Proposed fix'],
+  ] as const) {
     await expect(section.getByText('Remote image blocked', { exact: true })).toBeVisible();
     await expect(section.getByText(description, { exact: true })).toBeVisible();
   }
   expect(requests).toEqual([]);
+  await comment.getByRole('button', { name: /Load image/i }).click();
+  await expect.poll(() => requests).toEqual(['https://images.example/fix']);
+  await expect(
+    page
+      .getByRole('article', { name: 'Comment by carol' })
+      .getByRole('button', { name: /Load image/i }),
+  ).toBeVisible();
+  await expect(body.getByText('Remote image blocked')).toBeVisible();
+  await page.getByRole('button', { name: 'Load remote images' }).click();
+  await expect.poll(() => requests).toContain('https://images.example/diagram');
+  await expect(page.getByRole('button', { name: /Load image/i })).toHaveCount(0);
 });
 
 test('malformed issue data offers retry instead of rendering JSON as HTML', async ({ page }) => {
