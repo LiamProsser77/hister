@@ -3,6 +3,8 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 import { mockAPI, original, preview, previewPath } from './fixtures';
 
+const previewGIF = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
 test.beforeEach(async ({ page }) => {
   await mockAPI(page);
 });
@@ -15,7 +17,7 @@ test('remote preview images need permission for each preview unless the user cha
     requests.push(route.request().url());
     return route.fulfill({
       contentType: 'image/gif',
-      body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),
+      body: Buffer.from(previewGIF, 'base64'),
     });
   });
   await page.route('**/api/preview?*', (route) => {
@@ -23,7 +25,10 @@ test('remote preview images need permission for each preview unless the user cha
     return route.fulfill({
       json: {
         title: 'Archive',
-        content: `<p>Archived text</p><picture><source srcset="https://images.example/${name}-large"><img alt="Archived photo" src="https://images.example/${name}"></picture>`,
+        content: `<p>Archived text</p>
+          <figure><picture><source srcset="https://images.example/${name}-large"><img alt="Archived photo"></picture><figcaption>Plate 1</figcaption></figure>
+          <a href="/detail"><img src="https://images.example/${name}-detail"></a>
+          <picture><source srcset="https://images.example/${name}-map"><img alt="Saved map" src="data:image/gif;base64,${previewGIF}"></picture>`,
       },
     });
   });
@@ -31,20 +36,60 @@ test('remote preview images need permission for each preview unless the user cha
   await expect(page.getByText('Archived text')).toBeVisible();
   const load = page.getByRole('button', { name: 'Load remote images' });
   await expect(load).toBeVisible();
+  const placeholders = page.getByText('Remote image blocked', { exact: true });
+  const figure = page.getByRole('figure').filter({ hasText: 'Plate 1' });
+  await expect(figure.getByText('Remote image blocked', { exact: true })).toBeVisible();
+  await expect(figure.getByText('Archived photo', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Remote image blocked' })).toBeVisible();
+  await expect(placeholders).toHaveCount(2);
+  await expect(page.getByRole('img', { name: 'Saved map' })).toHaveJSProperty('naturalWidth', 1);
   expect(requests).toEqual([]);
+  await page
+    .locator('.preview-content')
+    .screenshot({ path: test.info().outputPath('blocked-images.png') });
   await load.click();
-  await expect.poll(() => requests.length).toBe(1);
+  await expect(placeholders).toHaveCount(0);
+  await expect(figure.getByAltText('Archived photo')).toHaveJSProperty('naturalWidth', 1);
+  await expect.poll(() => requests.length).toBe(3);
   await page.evaluate((path) => {
     history.pushState({}, '', path);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, previewPath('https://example.com/next'));
   await expect(load).toBeVisible();
-  expect(requests).toHaveLength(1);
+  await expect(placeholders).toHaveCount(2);
+  expect(requests).toHaveLength(3);
   await page.goto('/preferences');
   await page.getByRole('checkbox', { name: 'Block remote preview images' }).uncheck();
   await page.goto(previewPath('https://example.com/final'));
   await expect.poll(() => requests.some((url) => url.includes('/final'))).toBe(true);
   await expect(load).toHaveCount(0);
+  await expect(placeholders).toHaveCount(0);
+});
+
+test('a blocked video thumbnail has a placeholder in its figure', async ({ page }) => {
+  const thumbnail = 'https://images.example/video-thumbnail';
+  let requests = 0;
+  await page.route(thumbnail, (route) => {
+    requests++;
+    return route.fulfill({ contentType: 'image/gif', body: Buffer.from(previewGIF, 'base64') });
+  });
+  await page.route('**/api/preview?*', (route) =>
+    route.fulfill({
+      json: {
+        template: 'video',
+        content: JSON.stringify({ title: 'Field recording', thumbnail, webpageUrl: original }),
+      },
+    }),
+  );
+  await page.goto(previewPath());
+  const figure = page.getByRole('figure');
+  const placeholder = figure.getByText('Remote image blocked', { exact: true });
+  await expect(placeholder).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Load remote images' }).click();
+  await expect(figure.getByAltText('Field recording')).toHaveJSProperty('naturalWidth', 1);
+  await expect(placeholder).toHaveCount(0);
+  expect(requests).toBe(1);
 });
 
 test('PDF previews show readable pages without overflowing the panel', async ({

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Button } from '@nogon/components/ui/button';
   import { Badge } from '@nogon/components/ui/badge';
   import { Separator } from '@nogon/components/ui/separator';
@@ -33,7 +34,15 @@
     webpageUrl: string;
   }
 
-  let { data, showThumbnail }: { data: VideoData; showThumbnail: boolean } = $props();
+  let {
+    data,
+    showThumbnail,
+    blockedImage,
+  }: {
+    data: VideoData;
+    showThumbnail: boolean;
+    blockedImage: Snippet<[string]>;
+  } = $props();
 
   let showTranscript = $state(false);
 
@@ -54,6 +63,8 @@
           alt={data.title}
           class="border-brutal-border w-full border-2 object-cover"
         />
+      {:else}
+        {@render blockedImage(data.title)}
       {/if}
       <figcaption class="mt-2">
         <Button

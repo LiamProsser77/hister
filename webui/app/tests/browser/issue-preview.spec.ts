@@ -88,6 +88,41 @@ test('empty issue and missing attribution remain readable', async ({ page }) => 
   await expect(article).not.toContainText('undefined');
 });
 
+test('issue descriptions and comments show each blocked image in place', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('https://images.example/**', (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/preview?**', (route) =>
+    route.fulfill({
+      json: {
+        template: 'issue',
+        content: JSON.stringify({
+          ...issue,
+          body: { bodyHTML: '<img alt="Bug diagram" src="https://images.example/diagram">' },
+          comments: [
+            {
+              author: 'bob',
+              bodyHTML: '<img alt="Proposed fix" src="https://images.example/fix">',
+            },
+          ],
+        }),
+      },
+    }),
+  );
+  await page.goto(previewPath(issueURL));
+  for (const [region, description] of [
+    ['Description', 'Bug diagram'],
+    ['Comments', 'Proposed fix'],
+  ]) {
+    const section = page.getByRole('region', { name: region });
+    await expect(section.getByText('Remote image blocked', { exact: true })).toBeVisible();
+    await expect(section.getByText(description, { exact: true })).toBeVisible();
+  }
+  expect(requests).toEqual([]);
+});
+
 test('malformed issue data offers retry instead of rendering JSON as HTML', async ({ page }) => {
   for (const content of ['{"bodyHTML":"<img src=x>"', '{"title":"Bad","comments":{}}']) {
     await page.route('**/api/preview?**', (route) =>

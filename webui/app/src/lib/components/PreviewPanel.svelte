@@ -32,6 +32,7 @@
     ExternalLink,
     Download,
     Info,
+    ImageOff,
     Video,
   } from '@lucide/svelte';
   import { untrack } from 'svelte';
@@ -96,6 +97,36 @@
   const remoteThumbnail = $derived(
     templateData?.thumbnail && !/^data:image\//i.test(templateData.thumbnail),
   );
+  let blockedImageTemplate: HTMLTemplateElement;
+
+  function imagePlaceholder(description: string | null) {
+    const fragment = blockedImageTemplate.content.cloneNode(true) as DocumentFragment;
+    fragment.querySelector('[data-image-description]')!.textContent = description;
+    return fragment;
+  }
+
+  function blockImageSources(content: DocumentFragment) {
+    const affectedImages = new Set<Element>();
+    let blocked = false;
+    for (const element of content.querySelectorAll('img, source, video[poster]')) {
+      for (const name of ['src', 'srcset', 'poster']) {
+        const value = element.getAttribute(name);
+        if (!value || (name !== 'srcset' && /^data:image\//i.test(value.trim()))) continue;
+        element.removeAttribute(name);
+        blocked = true;
+        if (name === 'poster') element.before(imagePlaceholder(null));
+        const picture = element.closest('picture');
+        if (picture || element.localName === 'img') affectedImages.add(picture ?? element);
+      }
+    }
+    for (const element of affectedImages) {
+      const image = element.querySelector('img') ?? element;
+      if (image.getAttribute('src')?.trim() || image.getAttribute('srcset')?.trim()) continue;
+      element.replaceWith(imagePlaceholder(image.getAttribute('alt')));
+    }
+    return blocked;
+  }
+
   // Template contents stay inert until inserted. Remove request sources before
   // the browser can resolve an image, including a candidate chosen from srcset.
   const savedHTML = $derived.by(() => {
@@ -108,16 +139,7 @@
       if (!html) continue;
       const template = document.createElement('template');
       template.innerHTML = html;
-      if (!allowImages) {
-        for (const element of template.content.querySelectorAll('img, source, video[poster]')) {
-          for (const name of ['src', 'srcset', 'poster']) {
-            const value = element.getAttribute(name);
-            if (!value || (name !== 'srcset' && /^data:image\//i.test(value.trim()))) continue;
-            element.removeAttribute(name);
-            blocked = true;
-          }
-        }
-      }
+      if (!allowImages && blockImageSources(template.content)) blocked = true;
       fragments.set(html, template.content);
     }
     return { fragments, blocked };
@@ -363,6 +385,22 @@
     if (showVersions && !versionsLoaded) void loadVersions();
   }
 </script>
+
+{#snippet blockedImage(description: string)}
+  <span
+    class="not-prose border-border-brand-muted bg-muted-surface text-text-brand-secondary inline-flex max-w-full items-center gap-2 rounded border border-dashed px-3 py-2 align-middle"
+  >
+    <ImageOff aria-hidden="true" class="text-text-brand-muted size-5 shrink-0" />
+    <span class="font-inter min-w-0 text-sm leading-snug [overflow-wrap:anywhere]">
+      <span class="block font-semibold">Remote image blocked</span>
+      <span data-image-description class="text-text-brand-muted block empty:hidden">
+        {description}
+      </span>
+    </span>
+  </span>
+{/snippet}
+
+<template bind:this={blockedImageTemplate}>{@render blockedImage('')}</template>
 
 {#snippet renderSavedHTML(html: string)}
   <div
@@ -872,7 +910,11 @@
             </Button>
           {/if}
           {#if template === 'video' && templateData}
-            <VideoPreview data={templateData} showThumbnail={allowImages || !remoteThumbnail} />
+            <VideoPreview
+              data={templateData}
+              showThumbnail={allowImages || !remoteThumbnail}
+              {blockedImage}
+            />
           {:else if template === 'issue' && issueData}
             <IssuePreview data={issueData} {renderSavedHTML} />
           {:else if template === 'code' && codeData}
