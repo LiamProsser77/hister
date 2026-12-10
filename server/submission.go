@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 
 	"github.com/rs/zerolog/log"
@@ -22,7 +23,7 @@ func prepareDocumentSubmission(c *webContext, d *document.Document) (int, error)
 		return http.StatusBadRequest, err
 	}
 	if shouldSkipSubmission(c, d) || c.Config.IsSameHost(d.URL) {
-		log.Debug().Str("url", d.URL).Msg("skip indexing")
+		log.Debug().Str("url", logging.URL(d.URL)).Msg("skip indexing")
 		return http.StatusNotAcceptable, errors.New("url skipped by rules")
 	}
 	d.UserID = submittedDocumentUserID(c)

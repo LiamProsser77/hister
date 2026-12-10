@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/asciimoo/nogon/client"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/crawler"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/model"
@@ -656,19 +657,19 @@ func importJSONFile(
 		}
 		d.Processed = true
 		if (startDate != 0 && d.Added < startDate) || (endDate != 0 && d.Added > endDate) {
-			log.Debug().Str("url", d.URL).Int64("added", d.Added).Msg("Skipping document outside of date range")
+			log.Debug().Str("url", logging.URL(d.URL)).Int64("added", d.Added).Msg("Skipping document outside of date range")
 			skipped++
 			continue
 		}
 		if skip {
 			exists, err := c.DocumentExists(d.URL)
 			if err != nil {
-				log.Warn().Err(err).Str("url", d.URL).Msg("Failed to check if document exists, skipping")
+				log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("Failed to check if document exists, skipping")
 				errCount++
 				continue
 			}
 			if exists {
-				log.Debug().Str("url", d.URL).Msg("Document already exists, skipping")
+				log.Debug().Str("url", logging.URL(d.URL)).Msg("Document already exists, skipping")
 				skipped++
 				continue
 			}
@@ -695,7 +696,7 @@ func addDocumentBatch(c *client.Client, docs []*document.Document) (imported, er
 			imported++
 			continue
 		}
-		log.Warn().Int("status", result.Status).Str("error", result.Error).Str("url", docs[i].URL).Msg("Failed to add document")
+		log.Warn().Int("status", result.Status).Str("error", logging.URLsInText(result.Error)).Str("url", logging.URL(docs[i].URL)).Msg("Failed to add document")
 		errCount++
 	}
 	if err != nil {
@@ -736,11 +737,11 @@ func (i *fileImporter) importHTMLFile(
 	if skip {
 		exists, err := i.client.DocumentExists(d.URL)
 		if err != nil {
-			log.Warn().Err(err).Str("url", d.URL).Msg("Failed to check if document exists, skipping")
+			log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("Failed to check if document exists, skipping")
 			return 0, 0, 1
 		}
 		if exists {
-			log.Debug().Str("url", d.URL).Msg("Document already exists, skipping")
+			log.Debug().Str("url", logging.URL(d.URL)).Msg("Document already exists, skipping")
 			return 0, 1, 0
 		}
 	}

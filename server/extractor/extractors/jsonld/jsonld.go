@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/net/html"
 
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/extractor/sdk"
 	"github.com/asciimoo/nogon/server/sanitizer"
 )
@@ -66,7 +67,7 @@ func (e *JSONLDExtractor) Extract(d *sdk.Document) sdk.ExtractResult {
 	for _, blob := range blobs {
 		var parsed any
 		if err := json.Unmarshal([]byte(blob), &parsed); err != nil {
-			log.Debug().Err(err).Str("URL", d.URL).Msg("Failed to parse JSON-LD blob")
+			log.Debug().Err(err).Str("URL", logging.URL(d.URL)).Msg("Failed to parse JSON-LD blob")
 			continue
 		}
 		nodes = append(nodes, flatten(parsed)...)

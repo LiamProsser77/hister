@@ -702,7 +702,7 @@ func fieldCatalog(parser PDFParser) []FieldMetadata {
 			Path:        "app.log_full_urls",
 			Group:       groupLoggingAndDiagnostics,
 			Label:       "Log full URLs",
-			Description: "Include query strings and fragments when logging URLs. Disabled by default to avoid leaking secrets in logs.",
+			Description: "Include query strings and fragments when logging URLs. These can contain secrets. URL usernames and passwords are omitted in either mode.",
 			Schema: SettingSchema{
 				Sensitivity: "none",
 			},

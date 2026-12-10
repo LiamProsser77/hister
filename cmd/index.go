@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/asciimoo/nogon/client"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/crawler"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor"
@@ -191,14 +192,14 @@ var indexCmd = &cobra.Command{
 			if !force {
 				exists, err := c.DocumentExists(rawURL)
 				if err != nil {
-					log.Warn().Err(err).Str("URL", rawURL).Msg("Failed to check if URL is already indexed")
+					log.Warn().Err(err).Str("URL", logging.URL(rawURL)).Msg("Failed to check if URL is already indexed")
 				} else if exists {
-					log.Info().Str("URL", rawURL).Msg("URL already indexed, skipping (use --force to reindex)")
+					log.Info().Str("URL", logging.URL(rawURL)).Msg("URL already indexed, skipping (use --force to reindex)")
 					return true, nil
 				}
 			}
 			if robotsCache != nil && !robotsCache.Allowed(ctx, rawURL) {
-				log.Info().Str("URL", rawURL).Msg("Skipping URL disallowed by robots.txt")
+				log.Info().Str("URL", logging.URL(rawURL)).Msg("Skipping URL disallowed by robots.txt")
 				return true, nil
 			}
 			return false, indexURL(ctx, cr, rawURL, label, clientOpts...)
@@ -221,7 +222,7 @@ func indexURLs(ctx context.Context, urls []string, report *failedURLReport, inde
 		switch {
 		case err != nil:
 			result.Failed++
-			log.Warn().Err(err).Str("URL", rawURL).Msg("Failed to index URL")
+			log.Warn().Err(err).Str("URL", logging.URL(rawURL)).Msg("Failed to index URL")
 			if err := report.Write(rawURL); err != nil {
 				return result, err
 			}
@@ -429,7 +430,7 @@ func indexURL(ctx context.Context, cr crawler.Crawler, u string, label string, c
 	}
 	if d.Favicon == "" {
 		if err := d.DownloadFavicon(UserAgent); err != nil {
-			log.Debug().Err(err).Str("URL", d.URL).Msg("failed to download favicon")
+			log.Debug().Err(err).Str("URL", logging.URL(d.URL)).Msg("failed to download favicon")
 		}
 	}
 	d.Label = label
@@ -445,18 +446,18 @@ func crawlAndIndex(ctx context.Context, startURL string, cr *crawler.PersistentC
 	var failed int64
 	runErr := cr.Crawl(ctx, startURL, v, func(doc *document.Document) error {
 		if err := doc.ProcessContext(ctx, nil, extractor.ExtractContext); err != nil {
-			log.Warn().Err(err).Str("url", doc.URL).Msg("failed to process crawled document")
+			log.Warn().Err(err).Str("url", logging.URL(doc.URL)).Msg("failed to process crawled document")
 			failed++
 			return err
 		}
 		if doc.Favicon == "" {
 			if err := doc.DownloadFavicon(UserAgent); err != nil {
-				log.Debug().Err(err).Str("url", doc.URL).Msg("failed to download favicon")
+				log.Debug().Err(err).Str("url", logging.URL(doc.URL)).Msg("failed to download favicon")
 			}
 		}
 		doc.Label = label
 		if err := c.AddDocumentJSONContext(ctx, clientDocument(doc)); err != nil {
-			log.Warn().Err(err).Str("url", doc.URL).Msg("failed to index crawled document")
+			log.Warn().Err(err).Str("url", logging.URL(doc.URL)).Msg("failed to index crawled document")
 			failed++
 			return err
 		}

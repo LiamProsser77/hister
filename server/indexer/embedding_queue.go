@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/model"
 
 	"github.com/rs/zerolog/log"
@@ -150,7 +151,7 @@ func (q *embeddingQueue) dispatch() {
 		case q.jobs <- job:
 		case <-q.ctx.Done():
 			if err := model.ReleaseEmbeddingJob(job.DocID); err != nil {
-				log.Warn().Err(err).Str("id", job.DocID).Msg("failed to release embedding job")
+				log.Warn().Err(err).Str("id", logging.URLsInText(job.DocID)).Msg("failed to release embedding job")
 			}
 			return
 		}
@@ -188,7 +189,7 @@ func (q *embeddingQueue) process(job *model.EmbeddingJob) {
 
 	owned, err := model.EmbeddingJobInProgressExists(job.DocID)
 	if err != nil {
-		log.Warn().Err(err).Str("id", job.DocID).Msg("failed to verify embedding job")
+		log.Warn().Err(err).Str("id", logging.URLsInText(job.DocID)).Msg("failed to verify embedding job")
 		q.retry(job, err)
 		return
 	}
@@ -200,7 +201,7 @@ func (q *embeddingQueue) process(job *model.EmbeddingJob) {
 	if d == nil {
 		retry, err := model.CompleteEmbeddingJob(job.DocID)
 		if err != nil {
-			log.Warn().Err(err).Str("id", job.DocID).Msg("failed to discard missing embedding document")
+			log.Warn().Err(err).Str("id", logging.URLsInText(job.DocID)).Msg("failed to discard missing embedding document")
 		} else if retry {
 			q.notify()
 		}
@@ -211,7 +212,7 @@ func (q *embeddingQueue) process(job *model.EmbeddingJob) {
 	if err == nil {
 		retry, completeErr := model.CompleteEmbeddingJob(job.DocID)
 		if completeErr != nil {
-			log.Warn().Err(completeErr).Str("id", job.DocID).Msg("failed to complete embedding job")
+			log.Warn().Err(completeErr).Str("id", logging.URLsInText(job.DocID)).Msg("failed to complete embedding job")
 			q.retry(job, completeErr)
 			return
 		}
@@ -222,7 +223,7 @@ func (q *embeddingQueue) process(job *model.EmbeddingJob) {
 	}
 	if errors.Is(err, context.Canceled) {
 		if releaseErr := model.ReleaseEmbeddingJob(job.DocID); releaseErr != nil {
-			log.Warn().Err(releaseErr).Str("id", job.DocID).Msg("failed to release canceled embedding job")
+			log.Warn().Err(releaseErr).Str("id", logging.URLsInText(job.DocID)).Msg("failed to release canceled embedding job")
 		}
 		q.notify()
 		return
@@ -248,19 +249,19 @@ func (q *embeddingQueue) retry(job *model.EmbeddingJob, jobErr error) {
 	if job.Attempts >= embeddingMaxJobAttempts {
 		retry, err := model.FailEmbeddingJob(job.DocID, jobErr.Error())
 		if err != nil {
-			log.Warn().Err(err).Str("id", job.DocID).Msg("failed to quarantine embedding job")
+			log.Warn().Err(err).Str("id", logging.URLsInText(job.DocID)).Msg("failed to quarantine embedding job")
 			return
 		}
 		if retry {
 			q.notify()
 			return
 		}
-		log.Error().Err(jobErr).Str("id", job.DocID).Uint("attempts", job.Attempts).Msg("embedding job quarantined")
+		log.Error().Err(jobErr).Str("id", logging.URLsInText(job.DocID)).Uint("attempts", job.Attempts).Msg("embedding job quarantined")
 		return
 	}
 	retryAt := time.Now().Add(embeddingRetryDelay(job.Attempts))
 	if err := model.RetryEmbeddingJob(job.DocID, retryAt, jobErr.Error()); err != nil {
-		log.Warn().Err(err).Str("id", job.DocID).Msg("failed to retry embedding job")
+		log.Warn().Err(err).Str("id", logging.URLsInText(job.DocID)).Msg("failed to retry embedding job")
 		return
 	}
 	q.notify()

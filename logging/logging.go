@@ -3,9 +3,12 @@ package logging
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,25 +21,56 @@ import (
 var (
 	Default     = New(os.Stderr)
 	logFullURLs atomic.Bool
+	absoluteURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^[:space:]"<>]+`)
 )
 
-// URL returns rawURL with query strings and fragments stripped unless
-// app.log_full_urls is enabled.
+func init() {
+	// Request errors often repeat a URL independently of the event's URL field.
+	zerolog.ErrorMarshalFunc = func(err error) any {
+		if err == nil {
+			return nil
+		}
+		message := fmt.Sprint(err)
+		safe := message
+		if u, ok := errors.AsType[*url.Error](err); ok && u != nil {
+			// net/url quotes the request target, which can be a relative URL.
+			safe = strings.ReplaceAll(safe, strconv.Quote(u.URL), strconv.Quote(URL(u.URL)))
+		}
+		safe = URLsInText(safe)
+		if safe == message {
+			return err
+		}
+		return safe
+	}
+}
+
+// URLsInText applies the URL log policy to absolute URLs in diagnostic text.
+func URLsInText(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	return absoluteURL.ReplaceAllStringFunc(s, URL)
+}
+
+// URL removes user information for logging. Query strings and fragments are
+// included only when app.log_full_urls is enabled.
 func URL(rawURL string) string {
-	if rawURL == "" || logFullURLs.Load() {
+	if !logFullURLs.Load() {
+		if i := strings.IndexAny(rawURL, "?#"); i >= 0 {
+			rawURL = rawURL[:i]
+		}
+	}
+	if !strings.Contains(rawURL, "@") {
 		return rawURL
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		if i := strings.IndexAny(rawURL, "?#"); i >= 0 {
-			return rawURL[:i]
-		}
+		return "[invalid URL]"
+	}
+	if u.User == nil {
 		return rawURL
 	}
-	u.RawQuery = ""
-	u.ForceQuery = false
-	u.Fragment = ""
-	u.RawFragment = ""
+	u.User = nil
 	return u.String()
 }
 

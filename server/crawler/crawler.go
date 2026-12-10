@@ -175,21 +175,21 @@ func (c *baseCrawler) bfsCrawl(ctx context.Context, startURL string, v *Validato
 		case URLStop:
 			return
 		case URLSkip:
-			log.Info().Str("url", cur.rawURL).Int("depth", cur.depth).Msg("crawler: skipping URL by crawler rules")
+			log.Info().Str("url", logging.URL(cur.rawURL)).Int("depth", cur.depth).Msg("crawler: skipping URL by crawler rules")
 			continue
 		}
 
 		if c.robots != nil && !c.robots.Allowed(ctx, cur.rawURL) {
-			log.Info().Str("url", cur.rawURL).Msg("crawler: skipping URL disallowed by robots.txt")
+			log.Info().Str("url", logging.URL(cur.rawURL)).Msg("crawler: skipping URL disallowed by robots.txt")
 			continue
 		}
 
 		if c.skipURLChecker != nil {
 			skip, err := c.skipURLChecker(cur.rawURL)
 			if err != nil {
-				log.Warn().Err(err).Str("url", cur.rawURL).Msg("crawler: failed to check whether URL should be skipped")
+				log.Warn().Err(err).Str("url", logging.URL(cur.rawURL)).Msg("crawler: failed to check whether URL should be skipped")
 			} else if skip {
-				log.Info().Str("url", cur.rawURL).Msg("crawler: skipping URL by prefetch skip predicate")
+				log.Info().Str("url", logging.URL(cur.rawURL)).Msg("crawler: skipping URL by prefetch skip predicate")
 				continue
 			}
 		}

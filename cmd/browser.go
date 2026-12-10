@@ -18,6 +18,7 @@ import (
 
 	"github.com/asciimoo/nogon/client"
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/crawler"
 	"github.com/asciimoo/nogon/server/model"
 
@@ -378,7 +379,7 @@ func importDB(databases []DBToImport, cmd *cobra.Command, startDate *time.Time, 
 				return
 			}
 			if isSkip(u) {
-				log.Debug().Str("URL", u).Msg("skip importing URL by rule")
+				log.Debug().Str("URL", logging.URL(u)).Msg("skip importing URL by rule")
 				skippedByRules += 1
 				continue
 			}

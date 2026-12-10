@@ -15,6 +15,7 @@ import (
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/files"
 	"github.com/asciimoo/nogon/files/extract"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/document"
 	"github.com/asciimoo/nogon/server/extractor"
 
@@ -257,11 +258,11 @@ func (i *fileImporter) importRemoteFile(
 	if skip {
 		exists, err := i.client.DocumentExists(remoteURL)
 		if err != nil {
-			log.Warn().Err(err).Str("url", remoteURL).Msg("Failed to check if remote file exists")
+			log.Warn().Err(err).Str("url", logging.URL(remoteURL)).Msg("Failed to check if remote file exists")
 			return 0, 0, 1
 		}
 		if exists {
-			log.Debug().Str("url", remoteURL).Msg("Remote file already exists, skipping")
+			log.Debug().Str("url", logging.URL(remoteURL)).Msg("Remote file already exists, skipping")
 			return 0, 1, 0
 		}
 	}
@@ -272,7 +273,7 @@ func (i *fileImporter) importRemoteFile(
 		return 0, 0, 1
 	}
 	if err := i.client.AddDocumentJSON(clientDocument(d)); err != nil {
-		log.Warn().Err(fileSnapshotImportError(input.Path, err)).Str("file", input.Path).Str("url", remoteURL).Msg("Failed to import file snapshot")
+		log.Warn().Err(fileSnapshotImportError(input.Path, err)).Str("file", input.Path).Str("url", logging.URL(remoteURL)).Msg("Failed to import file snapshot")
 		return 0, 0, 1
 	}
 	return 1, 0, 0

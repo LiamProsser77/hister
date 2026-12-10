@@ -3,8 +3,10 @@ package logging
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,6 +189,9 @@ func TestURLRedaction(t *testing.T) {
 		{"https://example.com/pay?session=abc&secret=XYZ", "https://example.com/pay"},
 		{"https://example.com/path#frag", "https://example.com/path"},
 		{"https://example.com/path?a=1#frag", "https://example.com/path"},
+		{"https://reader:p%40ss@example.com:8443/a%2Fb?sig=test#frag", "https://example.com:8443/a%2Fb"},
+		{"//reader@example.com/path@work", "//example.com/path@work"},
+		{"https://reader:password@example.com/%zz?sig=test", "[invalid URL]"},
 		{"/api/search?q=secret", "/api/search"},
 		{"://bad-url?secret=1", "://bad-url"},
 	}
@@ -200,5 +205,44 @@ func TestURLRedaction(t *testing.T) {
 	raw := "https://example.com/pay?session=abc&secret=XYZ#frag"
 	if got := URL(raw); got != raw {
 		t.Errorf("URL(%q) with LogFullURLs=true = %q, want %q", raw, got, raw)
+	}
+	if got := URL("https://reader:password@example.com/pay?session=abc&secret=XYZ#frag"); got != raw {
+		t.Errorf("full URL logs should omit user information, got %q", got)
+	}
+}
+
+func TestURLsInLoggedErrors(t *testing.T) {
+	var out bytes.Buffer
+	m := testManager(t, &out)
+	logger := zerolog.New(m)
+	t.Cleanup(func() { applyLogging(t, m, config.App{LogLevel: "info"}) })
+	for _, tc := range []struct {
+		target string
+		full   bool
+		want   string
+	}{
+		{"https://reader:password@example.org/article?signature=test#fragment", false, `fetch failed: Get "https://example.org/article": connection closed`},
+		{"https://reader:password@example.org/article?signature=test#fragment", true, `fetch failed: Get "https://example.org/article?signature=test#fragment": connection closed`},
+		{"/callback?code=test", false, `fetch failed: Get "/callback": connection closed`},
+	} {
+		applyLogging(t, m, config.App{LogLevel: "info", LogFormat: "json", LogFullURLs: tc.full})
+		out.Reset()
+		err := fmt.Errorf("fetch failed: %w", &url.Error{Op: "Get", URL: tc.target, Err: errors.New("connection closed")})
+		logger.Warn().Err(err).Msg("request failed")
+		var record struct{ Error string }
+		if e := json.Unmarshal(out.Bytes(), &record); e != nil {
+			t.Fatal(e)
+		}
+		if record.Error != tc.want {
+			t.Errorf("log_full_urls=%t: got %q, want %q", tc.full, record.Error, tc.want)
+		}
+	}
+}
+
+func TestURLsInDiagnosticText(t *testing.T) {
+	const message = `update 7:https://example.org/a?signature=test from "https://reader:password@example.org/b#fragment" failed`
+	const want = `update 7:https://example.org/a from "https://example.org/b" failed`
+	if got := URLsInText(message); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

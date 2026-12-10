@@ -108,7 +108,7 @@ func (c *PersistentCrawler) persistentBFS(ctx context.Context, startURL string, 
 			}
 			return model.UpdateCrawlJobStatus(c.jobID, model.CrawlJobInterrupted)
 		case URLSkip:
-			log.Info().Str("url", cur.URL).Int("depth", cur.Depth).Msg("crawler: skipping URL by crawler rules")
+			log.Info().Str("url", logging.URL(cur.URL)).Int("depth", cur.Depth).Msg("crawler: skipping URL by crawler rules")
 			if err := model.UpdateCrawlURLStatus(cur.ID, model.CrawlURLSkipped, ""); err != nil {
 				return fmt.Errorf("failed to mark URL skipped: %w", err)
 			}
@@ -116,7 +116,7 @@ func (c *PersistentCrawler) persistentBFS(ctx context.Context, startURL string, 
 		}
 
 		if c.robots != nil && !c.robots.Allowed(ctx, cur.URL) {
-			log.Info().Str("url", cur.URL).Msg("crawler: skipping URL disallowed by robots.txt")
+			log.Info().Str("url", logging.URL(cur.URL)).Msg("crawler: skipping URL disallowed by robots.txt")
 			if err := model.UpdateCrawlURLStatus(cur.ID, model.CrawlURLSkipped, "robots.txt"); err != nil {
 				return fmt.Errorf("failed to mark URL skipped by robots.txt: %w", err)
 			}
@@ -126,9 +126,9 @@ func (c *PersistentCrawler) persistentBFS(ctx context.Context, startURL string, 
 		if c.skipURLChecker != nil {
 			skip, err := c.skipURLChecker(cur.URL)
 			if err != nil {
-				log.Warn().Err(err).Str("url", cur.URL).Msg("crawler: failed to check whether URL should be skipped")
+				log.Warn().Err(err).Str("url", logging.URL(cur.URL)).Msg("crawler: failed to check whether URL should be skipped")
 			} else if skip {
-				log.Info().Str("url", cur.URL).Msg("crawler: skipping URL by prefetch skip predicate")
+				log.Info().Str("url", logging.URL(cur.URL)).Msg("crawler: skipping URL by prefetch skip predicate")
 				if err := model.UpdateCrawlURLStatus(cur.ID, model.CrawlURLSkipped, "prefetch skip"); err != nil {
 					return fmt.Errorf("failed to mark URL skipped by prefetch predicate: %w", err)
 				}

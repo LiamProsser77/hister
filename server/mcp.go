@@ -563,7 +563,7 @@ func mcpToolSearch(c *webContext, rawArgs json.RawMessage) (mcpStructuredResult,
 		if errors.Is(err, querybuilder.ErrInvalidQuery) {
 			return mcpStructuredResult{}, mcpInvalidParams("%v", err)
 		}
-		log.Error().Err(err).Str("query", args.Query).Msg("MCP search failed")
+		log.Error().Err(err).Str("query", logging.URLsInText(args.Query)).Msg("MCP search failed")
 		return mcpStructuredResult{}, mcpInternalError("search failed")
 	}
 
@@ -626,7 +626,7 @@ func mcpToolGetFacets(c *webContext, rawArgs json.RawMessage) (mcpStructuredResu
 		if errors.Is(err, querybuilder.ErrInvalidQuery) {
 			return mcpStructuredResult{}, mcpInvalidParams("%v", err)
 		}
-		log.Error().Err(err).Str("query", args.Query).Msg("MCP facet lookup failed")
+		log.Error().Err(err).Str("query", logging.URLsInText(args.Query)).Msg("MCP facet lookup failed")
 		return mcpStructuredResult{}, mcpInternalError("facet lookup failed")
 	}
 	return mcpBuildFacetsResult(args.Query, res), nil

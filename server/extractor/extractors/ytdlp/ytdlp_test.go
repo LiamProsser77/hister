@@ -1,6 +1,7 @@
 package ytdlp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	"github.com/asciimoo/nogon/config"
 	"github.com/asciimoo/nogon/server/document"
@@ -322,6 +326,26 @@ func TestExtract(t *testing.T) {
 	}
 	if views, _ := d.Metadata["view_count"].(int64); views != 387196767 {
 		t.Errorf("metadata view_count = %v, want 387196767", d.Metadata["view_count"])
+	}
+}
+
+func TestExtractKeepsSignedURLsOutOfDebugLogs(t *testing.T) {
+	var out bytes.Buffer
+	previous := log.Logger
+	log.Logger = zerolog.New(&out).Level(zerolog.DebugLevel)
+	t.Cleanup(func() { log.Logger = previous })
+	e := &YtdlpExtractor{}
+	if err := e.SetConfig(&config.Extractor{Enable: true, Options: map[string]any{
+		"binary": writeFakeBinary(t, `{"title":"Test","webpage_url":"https://example.org/watch?output-signature"}`),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	d := &document.Document{URL: "https://example.org/watch?input-signature"}
+	if state, err := e.Extract(d).Unpack(); err != nil || state != sdk.ExtractorSuccess {
+		t.Fatalf("extract: %v, %v", state, err)
+	}
+	if logs := out.String(); !strings.Contains(logs, "yt-dlp executing") || strings.Contains(logs, "signature") {
+		t.Errorf("unexpected extractor logs: %s", logs)
 	}
 }
 

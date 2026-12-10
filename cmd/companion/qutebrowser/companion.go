@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/asciimoo/nogon/client"
+	"github.com/asciimoo/nogon/logging"
 
 	"github.com/rs/zerolog/log"
 )
@@ -150,7 +151,7 @@ func (c *companion) runConnection(ctx context.Context) error {
 		return err
 	}
 	log.Info().
-		Stringer("devtools_url", c.options.devToolsURL).
+		Str("devtools_url", logging.URL(c.options.devToolsURL.String())).
 		Msg("Connected to qutebrowser DevTools")
 	return m.eventLoop(connectionCtx)
 }
@@ -174,7 +175,7 @@ func (m *monitor) initialize(ctx context.Context) error {
 	}
 	for _, target := range targets.TargetInfos {
 		if err := m.attach(ctx, target); err != nil {
-			log.Warn().Err(err).Str("url", target.URL).Msg("Cannot inspect browser target")
+			log.Warn().Err(err).Str("url", logging.URL(target.URL)).Msg("Cannot inspect browser target")
 		}
 	}
 	return nil
@@ -212,7 +213,7 @@ func (m *monitor) handleEvent(ctx context.Context, event rpcMessage) {
 			if err := m.attach(ctx, params.TargetInfo); err != nil {
 				log.Warn().
 					Err(err).
-					Str("url", params.TargetInfo.URL).
+					Str("url", logging.URL(params.TargetInfo.URL)).
 					Msg("Cannot inspect browser target")
 			}
 			return
@@ -330,7 +331,7 @@ func (m *monitor) attach(ctx context.Context, target targetInfo) error {
 		return err
 	}
 	m.scheduleInitial(page)
-	log.Debug().Str("url", target.URL).Msg("Watching browser page")
+	log.Debug().Str("url", logging.URL(target.URL)).Msg("Watching browser page")
 	return nil
 }
 
@@ -535,17 +536,17 @@ func (m *monitor) handleExtractionResult(result extractionResult) {
 
 	switch {
 	case result.err != nil:
-		log.Error().Err(result.err).Str("url", result.url).Msg("Failed to index browser page")
+		log.Error().Err(result.err).Str("url", logging.URL(result.url)).Msg("Failed to index browser page")
 	case result.ignored:
-		log.Debug().Str("url", result.url).Msg("Ignored browser page")
+		log.Debug().Str("url", logging.URL(result.url)).Msg("Ignored browser page")
 	case result.unchanged:
-		log.Debug().Str("url", result.url).Msg("Browser page content is unchanged")
+		log.Debug().Str("url", logging.URL(result.url)).Msg("Browser page content is unchanged")
 	case result.statusCode == http.StatusNotAcceptable:
-		log.Info().Str("url", result.url).Msg("Nogon skip rules rejected browser page")
+		log.Info().Str("url", logging.URL(result.url)).Msg("Nogon skip rules rejected browser page")
 	case result.statusCode == http.StatusUnprocessableEntity:
-		log.Info().Str("url", result.url).Msg("Nogon sensitive content checks rejected browser page")
+		log.Info().Str("url", logging.URL(result.url)).Msg("Nogon sensitive content checks rejected browser page")
 	default:
-		log.Info().Str("url", result.url).Msg("Indexed browser page")
+		log.Info().Str("url", logging.URL(result.url)).Msg("Indexed browser page")
 	}
 
 	if page.pending {
@@ -722,7 +723,7 @@ func (c *companion) extractAndSubmit(
 	if data.FaviconURL != "" {
 		favicon, err := c.downloadFavicon(ctx, pageURL, data.FaviconURL)
 		if err != nil {
-			log.Debug().Err(err).Str("url", data.URL).Msg("Could not fetch browser page favicon")
+			log.Debug().Err(err).Str("url", logging.URL(data.URL)).Msg("Could not fetch browser page favicon")
 		} else {
 			data.Favicon = favicon
 		}

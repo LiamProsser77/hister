@@ -967,7 +967,7 @@ func serveSearch(c *webContext) {
 		c.Request.Header.Get("Accept") == "application/json"
 	if !jsonFormat && !c.Config.IsSameHost(origin) {
 		serve500(c)
-		log.Info().Str("Origin", origin).Msg("Invalid origin")
+		log.Info().Str("Origin", logging.URL(origin)).Msg("Invalid origin")
 		return
 	}
 	query, err := parseSearchQueryParams(c.Request)
@@ -1231,7 +1231,7 @@ func serveAddPDF(c *webContext) {
 	d := req.Document
 	clearSubmittedStorageReferences(d)
 	if shouldSkipSubmission(c, d) || c.Config.IsSameHost(d.URL) {
-		log.Debug().Str("url", d.URL).Msg("skip indexing pdf")
+		log.Debug().Str("url", logging.URL(d.URL)).Msg("skip indexing pdf")
 		c.Response.WriteHeader(http.StatusNotAcceptable)
 		return
 	}
@@ -1253,7 +1253,7 @@ func serveAddPDF(c *webContext) {
 		return
 	}
 
-	log.Debug().Str("URL", d.URL).Msg("pdf added to index")
+	log.Debug().Str("URL", logging.URL(d.URL)).Msg("pdf added to index")
 	c.Response.WriteHeader(http.StatusCreated)
 }
 

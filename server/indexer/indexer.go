@@ -642,7 +642,7 @@ func (i *Indexer) backfillUpdatedTimestamps(ctx context.Context, batchSize int) 
 			for _, hit := range hits {
 				added, ok := hit.Fields["added"]
 				if !ok {
-					log.Warn().Str("index", name).Str("document", hit.ID).Msg("Backfilling missing updated timestamp with zero because added timestamp is missing")
+					log.Warn().Str("index", name).Str("document", logging.URLsInText(hit.ID)).Msg("Backfilling missing updated timestamp with zero because added timestamp is missing")
 					added = int64(0)
 				}
 				fields := maps.Clone(hit.Fields)
@@ -851,12 +851,12 @@ func (idx *Indexer) reindex(ctx context.Context, basePath string, rules *config.
 					filePath := filepath.Clean(files.FileURLToPath(d.URL))
 					dir := files.FindMatchingDir(dirs, filePath)
 					if !files.DirectoryMatchesPath(dir, filePath) {
-						log.Warn().Str("URL", d.URL).Msg("Skipping document, file no longer matches directory configuration")
+						log.Warn().Str("URL", logging.URL(d.URL)).Msg("Skipping document, file no longer matches directory configuration")
 						continue
 					}
 					ownerID, err := files.FindDirUser(dirs, filePath)
 					if err != nil || ownerID != d.UserID {
-						log.Warn().Err(err).Str("URL", d.URL).Msg("Skipping document, directory owner changed")
+						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, directory owner changed")
 						continue
 					}
 					if dir.Label != "" {
@@ -864,12 +864,12 @@ func (idx *Indexer) reindex(ctx context.Context, basePath string, rules *config.
 					}
 					reloaded, err := tmpIdx.reloadLocalFile(ctx, filePath, d)
 					if err != nil {
-						log.Warn().Err(err).Str("URL", d.URL).Msg("Skipping document, can't prepare local file")
+						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, can't prepare local file")
 						continue
 					}
 					d = reloaded
 				}
-				log.Debug().Str("URL", d.URL).Msg("Indexing")
+				log.Debug().Str("URL", logging.URL(d.URL)).Msg("Indexing")
 				d.SetSkipSensitiveCheck(skipSensitiveChecks)
 				origAdded := d.Added
 				origUpdated := d.Updated
@@ -884,7 +884,7 @@ func (idx *Indexer) reindex(ctx context.Context, basePath string, rules *config.
 						log.Warn().Err(err).Str("URL", logging.URL(d.URL)).Msg("Skipping document, extractor aborted")
 						continue
 					} else if errors.Is(err, document.ErrReadFile) {
-						log.Warn().Err(err).Str("Path", d.URL).Msg("Skipping document, can't read file")
+						log.Warn().Err(err).Str("Path", logging.URL(d.URL)).Msg("Skipping document, can't read file")
 						continue
 					} else {
 						return abortReindex(fmt.Errorf("reindex document %q: %w", d.URL, err))
@@ -905,7 +905,7 @@ func (idx *Indexer) reindex(ctx context.Context, basePath string, rules *config.
 						}
 					}
 					if documentRules.IsSkip(d.URL) {
-						log.Info().Str("URL", d.URL).Msg("Dropping URL excluded by allow or skip rules.")
+						log.Info().Str("URL", logging.URL(d.URL)).Msg("Dropping URL excluded by allow or skip rules.")
 						continue
 					}
 				}
@@ -1073,25 +1073,25 @@ func embedDocumentChunks(ctx context.Context, idx *Indexer, d *document.Document
 			return ctx.Err()
 		}
 		if errors.Is(err, context.Canceled) {
-			log.Debug().Str("url", d.URL).Msg("chunk embedding canceled")
+			log.Debug().Str("url", logging.URL(d.URL)).Msg("chunk embedding canceled")
 			return err
 		}
 		var dimensionErr *vectorstore.DimensionMismatchError
 		if allowMissingVectors && !errors.As(err, &dimensionErr) {
-			log.Warn().Err(err).Str("url", d.URL).Msg("chunk embedding failed, keeping keyword entry and skipping vectors")
+			log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("chunk embedding failed, keeping keyword entry and skipping vectors")
 			return nil
 		}
-		log.Warn().Err(err).Str("url", d.URL).Msg("chunk embedding failed")
+		log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("chunk embedding failed")
 		return err
 	}
 	if len(chunks) == 0 {
 		return nil
 	}
 	if err := idx.vectorStore.PutChunks(d.ID(), d.UserID, chunks); err != nil {
-		log.Warn().Err(err).Str("url", d.URL).Msg("vector store write failed")
+		log.Warn().Err(err).Str("url", logging.URL(d.URL)).Msg("vector store write failed")
 		return err
 	}
-	log.Debug().Str("url", d.URL).Int("chunks", len(chunks)).Dur("duration", time.Since(start)).Msg("embedded document chunks")
+	log.Debug().Str("url", logging.URL(d.URL)).Int("chunks", len(chunks)).Dur("duration", time.Since(start)).Msg("embedded document chunks")
 	return nil
 }
 
@@ -1250,7 +1250,7 @@ func (i *Indexer) addDocument(ctx context.Context, d *document.Document, increme
 	// saved override. Automatic updates must still filter newly extracted URLs.
 	ignoreRules := d.IgnoreSkipRules()
 	if !ignoreRules && options.rules.IsSkip(d.URL) {
-		log.Debug().Str("url", d.URL).Msg("skip indexing document excluded by rules")
+		log.Debug().Str("url", logging.URL(d.URL)).Msg("skip indexing document excluded by rules")
 		return nil
 	}
 	plan, err := i.prepareDocumentWrite(ctx, d, incrementAddCount)
@@ -1278,7 +1278,7 @@ func (i *Indexer) addDocument(ctx context.Context, d *document.Document, increme
 		// Extractor output can contain URLs from untrusted HTML. Validate each
 		// extra document before processing can read a local file.
 		if err := i.validateFileDocument(extra); err != nil {
-			log.Warn().Err(err).Str("url", extra.URL).Msg("failed to index extra document")
+			log.Warn().Err(err).Str("url", logging.URL(extra.URL)).Msg("failed to index extra document")
 			continue
 		}
 		if ignoreRules {
@@ -1288,7 +1288,7 @@ func (i *Indexer) addDocument(ctx context.Context, d *document.Document, increme
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Warn().Err(err).Str("url", extra.URL).Msg("failed to index extra document")
+			log.Warn().Err(err).Str("url", logging.URL(extra.URL)).Msg("failed to index extra document")
 		}
 	}
 	return nil
@@ -1416,7 +1416,7 @@ func (i *Indexer) prepareStorageWrite(d *document.Document, state storedDocument
 
 func (i *Indexer) applyDocumentWrite(d *document.Document, plan documentWritePlan) error {
 	defer plan.data.release()
-	log.Debug().Str("URL", d.URL).Msg("item added to index")
+	log.Debug().Str("URL", logging.URL(d.URL)).Msg("item added to index")
 	if err := plan.target.Index(d.ID(), d); err != nil {
 		return err
 	}
@@ -1831,11 +1831,11 @@ func (b *MultiBatch) Save() error {
 	b.indexer.cleanupDataKeys(b.orphanedHTMLKeys, "", b.orphanedFaviconKeys, "")
 	for id := range b.deletedIDs {
 		if err := b.indexer.cancelEmbedding(id); err != nil {
-			log.Warn().Err(err).Str("id", id).Msg("failed to cancel embedding job")
+			log.Warn().Err(err).Str("id", logging.URLsInText(id)).Msg("failed to cancel embedding job")
 		}
 		if b.indexer.vectorStore != nil {
 			if err := b.indexer.vectorStore.Delete(id); err != nil {
-				log.Warn().Err(err).Str("id", id).Msg("vector store delete failed")
+				log.Warn().Err(err).Str("id", logging.URLsInText(id)).Msg("vector store delete failed")
 			}
 		}
 	}
@@ -1855,11 +1855,11 @@ func (i *Indexer) Delete(id string) error {
 		}
 	}
 	if err := i.cancelEmbedding(id); err != nil {
-		log.Warn().Err(err).Str("id", id).Msg("failed to cancel embedding job")
+		log.Warn().Err(err).Str("id", logging.URLsInText(id)).Msg("failed to cancel embedding job")
 	}
 	if i.vectorStore != nil {
 		if err := i.vectorStore.Delete(id); err != nil {
-			log.Warn().Err(err).Str("id", id).Msg("vector store delete failed")
+			log.Warn().Err(err).Str("id", logging.URLsInText(id)).Msg("vector store delete failed")
 		}
 	}
 	for _, k := range htmlKeys {

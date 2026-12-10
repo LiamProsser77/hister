@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 	"github.com/asciimoo/nogon/server/extractor/sdk"
 )
 
@@ -446,12 +447,11 @@ func (e *YtdlpExtractor) fetchInfo(ctx context.Context, videoURL string) (*video
 		// #nosec G204 -- binary path and args are admin-configured, not user input.
 		cmd := exec.CommandContext(ctx, e.binary(), args...)
 		cmd.Stderr = &stderr
-		log.Debug().Str("args", strings.Join(cmd.Args, " ")).Msg("yt-dlp executing")
+		log.Debug().Str("url", logging.URL(videoURL)).Msg("yt-dlp executing")
 		var err error
 		out, err = cmd.Output()
 		return err
 	})
-	log.Debug().Str("stdout", strings.TrimSpace(string(out))).Str("stderr", strings.TrimSpace(stderr.String())).Msg("yt-dlp output")
 	if err != nil {
 		if s := stderr.String(); s != "" {
 			return nil, fmt.Errorf("yt-dlp failed: %w: %s", err, strings.TrimSpace(s))

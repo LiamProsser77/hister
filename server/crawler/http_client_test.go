@@ -17,7 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/server/document"
+	"github.com/asciimoo/nogon/server/model"
+	"github.com/asciimoo/nogon/server/testutil"
 )
 
 type httpTestTransport func(*http.Request) (*http.Response, error)
@@ -65,6 +71,61 @@ func TestCrawlerStartsWithSavedOptionsForOtherBackends(t *testing.T) {
 		if _, err := New(cfg, nil); err == nil {
 			t.Fatalf("%s accepted an unknown backend option", backend)
 		}
+	}
+}
+
+func TestSkippedCrawlURLLogs(t *testing.T) {
+	const target = "https://reader:password@example.org/article?signature=test#fragment"
+	cfg := testutil.InitModel(t)
+	v, err := NewValidator(&ValidatorRules{ExcludeDomains: []string{"example.org"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"ordinary", "persistent"} {
+		t.Run(mode, func(t *testing.T) {
+			var output bytes.Buffer
+			previous := log.Logger
+			log.Logger = zerolog.New(&output)
+			t.Cleanup(func() { log.Logger = previous })
+			if mode == "persistent" {
+				if err := model.CreateCrawlJob("job", target, "{}", ""); err != nil {
+					t.Fatal(err)
+				}
+				c, err := NewPersistent(&cfg.Crawler, "job", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = c.Close() }()
+				if err := c.Crawl(t.Context(), target, v, func(*document.Document) error {
+					t.Fatal("excluded document was fetched")
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				c, err := New(&cfg.Crawler, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = c.Close() }()
+				results, err := c.Crawl(t.Context(), target, v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := <-results; ok {
+					t.Fatal("excluded document was fetched")
+				}
+			}
+			line := output.String()
+			if !strings.Contains(line, `"url":"https://example.org/article"`) || !strings.Contains(line, "skipping URL by crawler rules") {
+				t.Errorf("unexpected skip log: %s", line)
+			}
+			for _, secret := range []string{"reader", "password", "signature", "fragment"} {
+				if strings.Contains(line, secret) {
+					t.Errorf("skip log contains %q", secret)
+				}
+			}
+		})
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/asciimoo/nogon/config"
+	"github.com/asciimoo/nogon/logging"
 )
 
 // bidiFetcher implements the fetcher interface using the W3C WebDriver BiDi
@@ -261,7 +262,7 @@ func (f *bidiFetcher) readLoop() {
 			Method  string          `json:"method"` // present for events
 		}
 		if err := json.Unmarshal(data, &envelope); err != nil {
-			log.Warn().Err(err).RawJSON("data", data).Msg("bidi: failed to parse message")
+			log.Warn().Err(err).Int("bytes", len(data)).Msg("bidi: failed to parse message")
 			continue
 		}
 
@@ -422,7 +423,7 @@ func (f *bidiFetcher) fetchPage(ctx context.Context, rawURL string) (string, str
 	}
 
 	// Navigate to the URL and wait for it to finish loading.
-	log.Debug().Str("url", rawURL).Str("context", contextID).Msg("bidi: navigating")
+	log.Debug().Str("url", logging.URL(rawURL)).Str("context", contextID).Msg("bidi: navigating")
 
 	navData, err := f.call(timeoutCtx, "browsingContext.navigate", map[string]any{
 		"context": contextID,
@@ -455,7 +456,7 @@ func (f *bidiFetcher) fetchPage(ctx context.Context, rawURL string) (string, str
 
 	// Optional extra wait for slow-loading pages (JS rendering, etc.).
 	if f.captureDelay > 0 {
-		log.Debug().Dur("delay", f.captureDelay).Str("url", rawURL).Msg("bidi: waiting before capture")
+		log.Debug().Dur("delay", f.captureDelay).Str("url", logging.URL(rawURL)).Msg("bidi: waiting before capture")
 		select {
 		case <-time.After(f.captureDelay):
 		case <-timeoutCtx.Done():
@@ -475,7 +476,7 @@ func (f *bidiFetcher) fetchPage(ctx context.Context, rawURL string) (string, str
 		`Array.from(document.querySelectorAll('a[href]')).map(a => a.getAttribute('href'))`,
 	)
 	if err != nil {
-		log.Debug().Err(err).Str("url", rawURL).Msg("bidi: failed to extract links")
+		log.Debug().Err(err).Str("url", logging.URL(rawURL)).Msg("bidi: failed to extract links")
 		linkHrefs = nil
 	}
 

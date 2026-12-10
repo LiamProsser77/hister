@@ -289,7 +289,7 @@ func (r *Registry) ExtractContext(ctx context.Context, d *document.Document) err
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			log.Debug().Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Enriching document")
+			log.Debug().Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Enriching document")
 			switch result.Decision() {
 			case sdk.ExtractorSuccess:
 			case sdk.ExtractorFallback:
@@ -312,7 +312,7 @@ func (r *Registry) ExtractContext(ctx context.Context, d *document.Document) err
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			log.Debug().Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Extracting data")
+			log.Debug().Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Extracting data")
 			switch result.Decision() {
 			case sdk.ExtractorSuccess:
 				return nil
@@ -403,7 +403,7 @@ func (r *Registry) PreviewContext(ctx context.Context, d *document.Document, nam
 			continue
 		}
 		if e.Match(d) {
-			log.Debug().Str("URL", d.URL).Str("Extractor", e.Name()).Msg("Creating preview")
+			log.Debug().Str("URL", logging.URL(d.URL)).Str("Extractor", e.Name()).Msg("Creating preview")
 			result := previewWithContext(ctx, e, d)
 			if err := ctx.Err(); err != nil {
 				return sdk.PreviewResponse{}, err

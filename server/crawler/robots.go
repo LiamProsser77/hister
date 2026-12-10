@@ -13,6 +13,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/temoto/robotstxt"
+
+	"github.com/asciimoo/nogon/logging"
 )
 
 const maxRobotsResponseSize = 8 * 1024 * 1024 // 8 MiB in bytes.
@@ -94,7 +96,7 @@ func (r *RobotsCache) fetch(ctx context.Context, origin string) *robotstxt.Robot
 
 	resp, err := r.client.Do(req)
 	if err != nil {
-		log.Debug().Err(err).Str("url", robotsURL).Msg("robots: failed to fetch")
+		log.Debug().Err(err).Str("url", logging.URL(robotsURL)).Msg("robots: failed to fetch")
 		return nil
 	}
 	defer func() {
@@ -112,21 +114,21 @@ func (r *RobotsCache) fetch(ctx context.Context, origin string) *robotstxt.Robot
 	if resp.ContentLength <= maxRobotsResponseSize {
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxRobotsResponseSize+1))
 		if err != nil {
-			log.Debug().Err(err).Str("url", robotsURL).Msg("robots: failed to read body")
+			log.Debug().Err(err).Str("url", logging.URL(robotsURL)).Msg("robots: failed to read body")
 			return nil
 		}
 	}
 	if resp.ContentLength > maxRobotsResponseSize || len(body) > maxRobotsResponseSize {
-		log.Warn().Str("url", robotsURL).Int("limit_bytes", maxRobotsResponseSize).Msg("robots: response too large, skipping this site")
+		log.Warn().Str("url", logging.URL(robotsURL)).Int("limit_bytes", maxRobotsResponseSize).Msg("robots: response too large, skipping this site")
 		body = []byte("User-agent: *\nDisallow: /\n")
 	}
 
 	data, err := robotstxt.FromBytes(body)
 	if err != nil {
-		log.Debug().Err(err).Str("url", robotsURL).Msg("robots: failed to parse")
+		log.Debug().Err(err).Str("url", logging.URL(robotsURL)).Msg("robots: failed to parse")
 		return nil
 	}
 
-	log.Debug().Str("origin", origin).Msg("robots: cached robots.txt")
+	log.Debug().Str("origin", logging.URL(origin)).Msg("robots: cached robots.txt")
 	return data
 }

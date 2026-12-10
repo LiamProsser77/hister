@@ -98,7 +98,7 @@ description: 'Explore every configuration section, option, default value, enviro
       type: 'bool',
       defaultValue: 'false',
       scopes: ['server'],
-      description: 'Logs full URLs including query strings and fragments. By default, query strings and fragments are stripped from logged URLs; enabling this can disclose session tokens, OAuth codes and states, API keys, and previewed document URLs in logs.',
+      description: 'Include query strings and fragments in URL logs. These are hidden by default because they can contain access tokens and private search terms. URL usernames and passwords are omitted in either mode.',
     },
     {
       name: 'debug_sql',

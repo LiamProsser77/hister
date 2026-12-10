@@ -1048,7 +1048,7 @@ func ListenWithReady(ctx context.Context, cfg *config.Config, idx *indexer.Index
 	if ready != nil {
 		ready()
 	}
-	log.Info().Str("Address", cfg.Server.Address).Str("Version", Version).Str("URL", cfg.BaseURL("/")).Msg("Starting webserver")
+	log.Info().Str("Address", cfg.Server.Address).Str("Version", Version).Str("URL", logging.URL(cfg.BaseURL("/"))).Msg("Starting webserver")
 	select {
 	case <-ctx.Done():
 		return nil
